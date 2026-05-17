@@ -9,15 +9,21 @@ dependencies = [
     "matplotlib>=3.10.8",
     "numpy>=2.4.1",
     "pydantic>=2.12.5",
-]
-
-[project.optional-dependencies]
-neural = [
     "torch>=2.0",
 ]
 
 [project.scripts]
 forage = "forage_rl.cli:main"
+
+[tool.uv.sources]
+torch = [
+    { index = "pytorch-cpu", marker = "sys_platform == 'linux' or sys_platform == 'win32'" },
+]
+
+[[tool.uv.index]]
+name = "pytorch-cpu"
+url = "https://download.pytorch.org/whl/cpu"
+explicit = true
 
 [build-system]
 requires = ["hatchling"]

@@ -88,7 +88,6 @@ def regenerate_artifacts(
     num_episodes: int = DefaultParams.TRAINING_EPISODES,
     num_datasets: int | None = None,
     workers: int | None = None,
-    device: str = "auto",
     seed: int = 0,
     horizon: int | None = None,
     train_pretrained: bool = False,
@@ -122,7 +121,6 @@ def regenerate_artifacts(
                 maze_name=maze_name,
                 observable=observable,
                 num_episodes=DefaultParams.TRAINING_EPISODES * 5,
-                device=device,
                 seed=seed,
                 verbose=verbose,
                 context_mode=DEFAULT_NEURAL_CONTEXT_MODE,
@@ -139,7 +137,6 @@ def regenerate_artifacts(
                 verbose=verbose,
                 workers=workers,
                 base_seed=seed,
-                device=device,
                 context_mode=DEFAULT_NEURAL_CONTEXT_MODE,
                 horizon=horizon,
             )
@@ -153,7 +150,6 @@ def regenerate_artifacts(
                 observable=observable,
                 verbose=verbose,
                 workers=workers,
-                device=device,
                 base_seed=seed,
                 source_context_mode=DEFAULT_NEURAL_CONTEXT_MODE,
                 horizon=horizon,
@@ -239,11 +235,6 @@ def main() -> None:
         help="Worker count override for generation and inference.",
     )
     parser.add_argument(
-        "--device",
-        default="auto",
-        help="Torch device for neural agents and evaluators.",
-    )
-    parser.add_argument(
         "--seed",
         type=int,
         default=0,
@@ -301,7 +292,6 @@ def main() -> None:
         num_episodes=args.num_episodes,
         num_datasets=args.num_datasets,
         workers=args.workers,
-        device=args.device,
         seed=args.seed,
         horizon=args.horizon,
         train_pretrained=args.train_pretrained,

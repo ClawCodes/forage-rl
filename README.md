@@ -12,14 +12,8 @@ Base install:
 uv sync
 ```
 
-Neural agents use the optional `neural` extra:
-
-```bash
-uv sync --extra neural
-```
-
-For CUDA or Apple Silicon acceleration, install a PyTorch build appropriate for
-your machine.
+Neural agents use PyTorch as a required dependency. Linux and Windows installs
+resolve Torch from the PyTorch CPU wheel index configured in `pyproject.toml`.
 
 ## Agents
 
@@ -30,17 +24,15 @@ your machine.
 - `gru`
 - `lstm`
 
-`dqn`, `elman`, `gru`, and `lstm` support `cpu`, `cuda`, and Apple Silicon
-`mps` through PyTorch device resolution. Neural workloads clamp to one worker
-on `cuda` and `mps`; CPU neural workloads still use multiprocessing with
-`spawn`.
+`dqn`, `elman`, `gru`, and `lstm` are PyTorch-backed and run on CPU only.
+Neural workloads still use multiprocessing with `spawn`.
 
 ## Legacy Artifact Pipeline
 
 Run the older artifact pipeline with:
 
 ```bash
-uv run python -m forage_rl.experiments.regenerate_artifacts --train-pretrained --device auto
+uv run python -m forage_rl.experiments.regenerate_artifacts --train-pretrained
 ```
 
 By default it:
@@ -72,8 +64,7 @@ uv run python -m forage_rl.experiments.regenerate_artifacts \
   --num-episodes 1 \
   --num-datasets 2 \
   --horizon 600 \
-  --evaluator-mode fresh \
-  --device cpu
+  --evaluator-mode fresh
 ```
 
 Interpretation:
@@ -103,7 +94,7 @@ maze default. `--num-episodes` changes how many episodes are generated per run;
 ## Trajectory Generation
 
 ```bash
-python -m forage_rl.experiments.generate_trajectories --agents mbrl q_learning dqn elman gru lstm --maze full --device auto
+python -m forage_rl.experiments.generate_trajectories --agents mbrl q_learning dqn elman gru lstm --maze full
 ```
 
 `Trajectory` now means exactly one episode. One training run is stored as a
@@ -140,7 +131,7 @@ Non-default neural artifacts use distinct suffixes so they do not collide:
 Train canonical default-context final checkpoints for all neural agents with:
 
 ```bash
-python -m forage_rl.experiments.train_pretrained_agents --agents all --maze simple --device auto
+python -m forage_rl.experiments.train_pretrained_agents --agents all --maze simple
 ```
 
 Canonical checkpoint paths:
@@ -158,8 +149,7 @@ Evaluator tokens support fresh and pretrained neural evaluators:
 python -m forage_rl.experiments.model_inference \
   --source-agents mbrl q_learning \
   --compare-to mbrl q_learning dqn:fresh dqn:pretrained elman:fresh elman:pretrained gru:fresh gru:pretrained lstm:fresh lstm:pretrained \
-  --maze simple \
-  --device auto
+  --maze simple
 ```
 
 `all` expands to every registered agent in fresh mode only. Fresh neural

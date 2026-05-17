@@ -23,7 +23,11 @@ from forage_rl.agents.registry import (
 )
 from forage_rl.agents.identities import PolicyIdentity
 from forage_rl.config import TRAJECTORIES_DIR, ensure_output_directories
-from forage_rl.environments import SimpleMaze, load_builtin_maze_spec, resolve_effective_horizon
+from forage_rl.environments import (
+    SimpleMaze,
+    load_builtin_maze_spec,
+    resolve_effective_horizon,
+)
 from forage_rl.analysis.mvt import simple_true_mvt_optimal_prt
 from forage_rl.analysis.recovery import (
     recovery_auc,
@@ -79,7 +83,9 @@ def _simple_decays() -> list[float]:
     ]
 
 
-def _build_simple_maze(*, decays: list[float], horizon: int, seed: int | None) -> SimpleMaze:
+def _build_simple_maze(
+    *, decays: list[float], horizon: int, seed: int | None
+) -> SimpleMaze:
     return SimpleMaze(decays=decays, horizon=horizon, seed=seed)
 
 
@@ -135,7 +141,9 @@ def _save_perturbation_run_dataset(
     }
     if is_neural_agent(policy.agent):
         metadata["context_mode"] = str(policy.context_mode)
-    filepath.with_suffix(".json").write_text(json.dumps(metadata, indent=2), encoding="utf-8")
+    filepath.with_suffix(".json").write_text(
+        json.dumps(metadata, indent=2), encoding="utf-8"
+    )
     return filepath
 
 
@@ -152,15 +160,18 @@ def _run_single_recovery_experiment(
     pre_episodes: int,
     post_episodes: int,
     recovery_window: int,
-    device: str,
     seed: int,
     horizon: int | None,
     perturbation_id: str,
 ) -> RecoveryRunResult:
     if maze_name != "simple":
-        raise ValueError("True MVT recovery is currently implemented only for the simple maze.")
+        raise ValueError(
+            "True MVT recovery is currently implemented only for the simple maze."
+        )
     if not observable:
-        raise ValueError("True MVT recovery is currently implemented only for simple/FO.")
+        raise ValueError(
+            "True MVT recovery is currently implemented only for simple/FO."
+        )
     if perturbation_id != DEFAULT_PERTURBATION_ID:
         raise ValueError(
             f"Unsupported perturbation_id {perturbation_id!r}. Expected {DEFAULT_PERTURBATION_ID!r}."
@@ -182,7 +193,6 @@ def _run_single_recovery_experiment(
         baseline_maze,
         num_episodes=pre_episodes,
         seed=agent_seed,
-        device=device,
         context_mode=policy.context_mode,
     )
     pre_run = agent.train(verbose=False)
@@ -196,7 +206,9 @@ def _run_single_recovery_experiment(
     agent.num_episodes = post_episodes
     post_run = agent.train(verbose=False)
 
-    benchmark_prt_by_state = simple_true_mvt_optimal_prt(perturbed_maze, resolved_horizon)
+    benchmark_prt_by_state = simple_true_mvt_optimal_prt(
+        perturbed_maze, resolved_horizon
+    )
     patch_labels = {
         state_spec.id: state_spec.label
         for state_spec in perturbed_maze.maze_spec.states
@@ -247,7 +259,6 @@ def run_perturbation_recovery_experiment(
     pre_episodes: int = 100,
     post_episodes: int = 100,
     recovery_window: int = 100,
-    device: str = "auto",
     context_mode: NeuralContextMode = DEFAULT_NEURAL_CONTEXT_MODE,
     seed: int = 0,
     horizon: int | None = None,
@@ -256,9 +267,13 @@ def run_perturbation_recovery_experiment(
 ) -> dict[PolicyIdentity, list[RecoveryRunResult]]:
     """Generate perturbation recovery datasets and figures for simple/FO."""
     if maze_name != "simple":
-        raise ValueError("True MVT perturbation recovery is currently implemented only for simple.")
+        raise ValueError(
+            "True MVT perturbation recovery is currently implemented only for simple."
+        )
     if observability != "fo":
-        raise ValueError("True MVT perturbation recovery is currently implemented only for FO.")
+        raise ValueError(
+            "True MVT perturbation recovery is currently implemented only for FO."
+        )
 
     selected_agents = list(DEFAULT_RECOVERY_AGENTS if agents is None else agents)
     if recovery_window <= 0:
@@ -277,7 +292,6 @@ def run_perturbation_recovery_experiment(
                 pre_episodes=pre_episodes,
                 post_episodes=post_episodes,
                 recovery_window=recovery_window,
-                device=device,
                 seed=seed,
                 horizon=horizon,
                 perturbation_id=perturbation_id,
@@ -379,11 +393,6 @@ def main() -> None:
         help="Number of post-perturbation episodes to include in AUC.",
     )
     parser.add_argument(
-        "--device",
-        default="auto",
-        help="Torch device for neural agents: auto, cpu, cuda, or mps.",
-    )
-    parser.add_argument(
         "--context-mode",
         type=validate_context_mode,
         default=DEFAULT_NEURAL_CONTEXT_MODE,
@@ -420,7 +429,6 @@ def main() -> None:
         pre_episodes=args.pre_episodes,
         post_episodes=args.post_episodes,
         recovery_window=args.recovery_window,
-        device=args.device,
         context_mode=args.context_mode,
         seed=args.seed,
         horizon=args.horizon,

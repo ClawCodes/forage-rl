@@ -21,10 +21,8 @@ from forage_rl.environments import (
 )
 from forage_rl.experiments.parallel import (
     build_torch_batches,
-    is_neural_agent,
     resolve_execution_strategy,
 )
-from forage_rl.utils.torch_support import configure_torch_worker
 from forage_rl.utils import save_run_dataset
 
 
@@ -35,7 +33,6 @@ GenerationTask = tuple[
     int,
     bool,
     int | None,
-    str,
     NeuralContextMode,
     int | None,
 ]
@@ -69,7 +66,6 @@ def _build_generation_tasks(
     num_episodes: int,
     observable: bool,
     base_seed: int | None,
-    device: str,
     context_mode: NeuralContextMode,
     horizon: int | None,
 ) -> list[GenerationTask]:
@@ -81,7 +77,6 @@ def _build_generation_tasks(
             num_episodes,
             observable,
             base_seed,
-            device,
             context_mode,
             horizon,
         )
@@ -98,7 +93,6 @@ def _generate_single_run(task: GenerationTask) -> GenerationResult:
         num_episodes,
         observable,
         base_seed,
-        device,
         context_mode,
         horizon,
     ) = task
@@ -107,9 +101,6 @@ def _generate_single_run(task: GenerationTask) -> GenerationResult:
     maze_spec = load_builtin_maze_spec(maze_name)
     run_seed = None if base_seed is None else base_seed + run_id
     agent_seed = _derive_agent_seed(run_seed)
-
-    if is_neural_agent(agent_type):
-        configure_torch_worker(device)
 
     start = time.perf_counter()
     maze = Maze(
@@ -120,7 +111,6 @@ def _generate_single_run(task: GenerationTask) -> GenerationResult:
         maze,
         num_episodes=num_episodes,
         seed=agent_seed,
-        device=device,
         context_mode=context_mode,
     )
     run_dataset = agent.train(verbose=False)
@@ -169,7 +159,6 @@ def _execute_generation_tasks(
     *,
     agent_types: list[Agent],
     workers: int | None,
-    device: str,
     verbose: bool,
     uses_torch: bool,
     batch_label: str,
@@ -183,7 +172,6 @@ def _execute_generation_tasks(
         task_count,
         workers,
         uses_torch=uses_torch,
-        device=device,
     )
     worker_count = strategy.worker_count
 
@@ -192,9 +180,6 @@ def _execute_generation_tasks(
             f"Generating {task_count} trajectories across {len(agent_types)} "
             f"{batch_label} agent(s) with {worker_count} worker(s)..."
         )
-        if strategy.worker_note is not None:
-            print(strategy.worker_note)
-
     start = time.perf_counter()
 
     if worker_count == 1:
@@ -227,7 +212,6 @@ def run_generation_experiment(
     verbose: bool = True,
     workers: int | None = None,
     base_seed: int | None = None,
-    device: str = "auto",
     context_mode: NeuralContextMode = DEFAULT_NEURAL_CONTEXT_MODE,
     horizon: int | None = None,
 ) -> None:
@@ -235,7 +219,7 @@ def run_generation_experiment(
     ensure_output_directories()
 
     agent_types = registered_agents() if agent_types is None else agent_types
-    batches = build_torch_batches(agent_types, device=device)
+    batches = build_torch_batches(agent_types)
 
     total_task_count = sum(len(agent_batch) * num_runs for agent_batch, _, _ in batches)
     if total_task_count == 0:
@@ -252,7 +236,6 @@ def run_generation_experiment(
             num_episodes=num_episodes,
             observable=observable,
             base_seed=base_seed,
-            device=device,
             context_mode=context_mode,
             horizon=horizon,
         )
@@ -260,7 +243,6 @@ def run_generation_experiment(
             tasks,
             agent_types=batch_agents,
             workers=workers,
-            device=device,
             verbose=verbose,
             uses_torch=batch_uses_torch,
             batch_label=batch_label,
@@ -302,11 +284,6 @@ def main() -> None:
         help="Optional base seed; each run uses base seed + run id",
     )
     parser.add_argument(
-        "--device",
-        default="auto",
-        help="Torch device for neural agents: auto, cpu, cuda, or mps",
-    )
-    parser.add_argument(
         "--context-mode",
         type=validate_context_mode,
         default=DEFAULT_NEURAL_CONTEXT_MODE,
@@ -344,7 +321,6 @@ def main() -> None:
         verbose=not args.quiet,
         workers=args.workers,
         base_seed=args.seed,
-        device=args.device,
         context_mode=args.context_mode,
         horizon=args.horizon,
     )

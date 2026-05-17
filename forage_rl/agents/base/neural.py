@@ -18,7 +18,7 @@ from forage_rl.agents.context import (
 )
 from forage_rl.config import DefaultParams
 from forage_rl.environments import Maze
-from forage_rl.utils.torch_support import require_torch, resolve_device
+from forage_rl.utils.torch_support import require_torch
 from forage_rl.utils.validation import (
     require_non_negative_int,
     require_positive_float,
@@ -51,7 +51,6 @@ class NeuralAgentBase(BaseAgent):
         replay_capacity: int = DefaultParams.REPLAY_CAPACITY,
         target_update_interval: int = DefaultParams.TARGET_UPDATE_INTERVAL,
         gradient_clip: float = DefaultParams.GRADIENT_CLIP,
-        device: str = "auto",
         init_mode: str = "fresh",
         checkpoint_path_override: Path | str | None = None,
         checkpoint_path: Path | str | None = None,
@@ -76,7 +75,7 @@ class NeuralAgentBase(BaseAgent):
         self.gradient_clip = gradient_clip
         self.init_mode = init_mode
         self.context_mode = validate_context_mode(context_mode)
-        self.device = resolve_device(device)
+        self.device = "cpu"
         self.obs_dim = int(getattr(maze.observation_space, "n"))
         self._valid_actions_by_state = tuple(
             tuple(self.maze.valid_actions(state_idx))
@@ -97,13 +96,11 @@ class NeuralAgentBase(BaseAgent):
         self.torch = require_torch()
         self.nn = self.torch.nn
         self.optim = self.torch.optim
-        self.torch_device = self.torch.device(self.device)
+        self.torch_device = self.torch.device("cpu")
         self.loss_fn = self.nn.SmoothL1Loss(reduction="none")
 
         torch_seed = DefaultParams.DEFAULT_SEED if seed is None else seed
         self.torch.manual_seed(torch_seed)
-        if self.device == "cuda":
-            self.torch.cuda.manual_seed_all(torch_seed)
 
         self.q_network = self._build_model().to(self.torch_device)
         self.target_network = self._build_model().to(self.torch_device)

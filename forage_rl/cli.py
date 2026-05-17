@@ -140,11 +140,6 @@ def main() -> None:
         help="Number of worker processes (default: auto)",
     )
     parser.add_argument(
-        "--device",
-        default="auto",
-        help="Torch device for neural agents/evaluators: auto, cpu, cuda, or mps",
-    )
-    parser.add_argument(
         "--context-mode",
         type=validate_context_mode,
         default=DEFAULT_NEURAL_CONTEXT_MODE,
@@ -222,7 +217,6 @@ def main() -> None:
             verbose=verbose,
             workers=args.workers,
             base_seed=args.seed,
-            device=args.device,
             context_mode=args.context_mode,
             horizon=args.horizon,
         )
@@ -240,7 +234,6 @@ def main() -> None:
         observable=observable,
         verbose=verbose,
         workers=args.workers,
-        device=args.device,
         base_seed=args.seed,
         source_context_mode=args.context_mode,
         horizon=args.horizon,

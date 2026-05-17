@@ -12,7 +12,6 @@ from forage_rl.agents.registry import (
     is_neural_agent as _is_registered_neural_agent,
 )
 from forage_rl.agents.identities import EvaluatorIdentity
-from forage_rl.utils.torch_support import resolve_device
 
 
 TAgentLike = TypeVar("TAgentLike", Agent, EvaluatorIdentity)
@@ -21,10 +20,8 @@ TAgentLike = TypeVar("TAgentLike", Agent, EvaluatorIdentity)
 @dataclass(frozen=True)
 class ExecutionStrategy:
     worker_count: int
-    device: str
     uses_torch: bool
     mp_context: mp.context.BaseContext | None
-    worker_note: str | None = None
 
 
 def is_neural_agent(agent: Agent) -> bool:
@@ -44,30 +41,10 @@ def uses_torch_agents(items: list[Agent | EvaluatorIdentity] | None) -> bool:
     return False
 
 
-def split_torch_items(
-    items: list[TAgentLike] | None,
-) -> tuple[list[TAgentLike], list[TAgentLike]]:
-    """Split items into CPU-safe and torch-backed groups, preserving order."""
-    if items is None:
-        return [], []
-
-    cpu_items: list[TAgentLike] = []
-    torch_items: list[TAgentLike] = []
-    for item in items:
-        agent = item if isinstance(item, Agent) else item.agent
-        if is_neural_agent(agent):
-            torch_items.append(item)
-        else:
-            cpu_items.append(item)
-    return cpu_items, torch_items
-
-
 def build_torch_batches(
     items: list[TAgentLike] | None,
     *,
-    device: str,
     cpu_label: str = "CPU-only",
-    neural_label: str = "neural",
     combined_cpu_label: str = "mixed CPU",
 ) -> list[tuple[list[TAgentLike], bool, str]]:
     """Batch items for execution, keeping CPU neural work combined."""
@@ -77,14 +54,7 @@ def build_torch_batches(
     if not uses_torch_agents(items):
         return [(list(items), False, cpu_label)]
 
-    if resolve_device(device) == "cpu":
-        return [(list(items), True, combined_cpu_label)]
-
-    cpu_items, torch_items = split_torch_items(items)
-    return [
-        (cpu_items, False, cpu_label),
-        (torch_items, True, neural_label),
-    ]
+    return [(list(items), True, combined_cpu_label)]
 
 
 def resolve_worker_count(task_count: int, workers: int | None = None) -> int:
@@ -109,24 +79,12 @@ def resolve_execution_strategy(
     workers: int | None = None,
     *,
     uses_torch: bool = False,
-    device: str = "auto",
 ) -> ExecutionStrategy:
-    """Resolve device, worker count, and process context for a task batch."""
-    resolved_device = resolve_device(device)
+    """Resolve worker count and process context for a task batch."""
     worker_count = resolve_worker_count(task_count, workers)
-    mp_context = None
-    worker_note = None
-
-    if uses_torch:
-        mp_context = mp.get_context("spawn")
-        if resolved_device in {"cuda", "mps"} and worker_count > 1:
-            worker_count = 1
-            worker_note = f"Clamped neural workload to one worker on {resolved_device}."
 
     return ExecutionStrategy(
         worker_count=worker_count,
-        device=resolved_device,
         uses_torch=uses_torch,
-        mp_context=mp_context,
-        worker_note=worker_note,
+        mp_context=mp.get_context("spawn") if uses_torch else None,
     )

@@ -37,7 +37,6 @@ from forage_rl.utils import (
     load_run_dataset_metadata,
     save_logprobs,
 )
-from forage_rl.utils.torch_support import configure_torch_worker
 
 
 EvaluatorInput = Agent | EvaluatorIdentity
@@ -47,7 +46,6 @@ InferenceTask = tuple[
     str,
     tuple[EvaluatorIdentity, ...],
     bool,
-    str,
     int,
     NeuralContextMode,
     int | None,
@@ -113,7 +111,6 @@ def _build_evaluator_agents(
     maze_name: str,
     evaluators: list[EvaluatorInput],
     observable: bool,
-    device: str,
     seed: int,
     horizon: int | None = None,
 ) -> dict[EvaluatorIdentity, object]:
@@ -122,12 +119,9 @@ def _build_evaluator_agents(
     maze_spec = load_builtin_maze_spec(maze_name)
     evaluator_agents: dict[EvaluatorIdentity, object] = {}
     for evaluator in (_normalize_evaluator(item) for item in evaluators):
-        if is_neural_agent(evaluator.agent):
-            configure_torch_worker(device)
         evaluator_agents[evaluator] = get_agent(
             evaluator.agent,
             Maze(maze_spec, horizon=resolved_horizon, observable=observable),
-            device=device,
             init_mode=evaluator.mode,
             checkpoint_path=evaluator.checkpoint_path,
             context_mode=evaluator.context_mode,
@@ -141,7 +135,6 @@ def evaluate_run_dataset(
     maze_name: str = "simple",
     evaluators: list[EvaluatorInput] | None = None,
     observable: bool = True,
-    device: str = "auto",
     seed: int = DefaultParams.DEFAULT_SEED,
     source_context_mode: NeuralContextMode = DEFAULT_NEURAL_CONTEXT_MODE,
     horizon: int | None = None,
@@ -155,7 +148,6 @@ def evaluate_run_dataset(
         maze_name=maze_name,
         evaluators=evaluators,
         observable=observable,
-        device=device,
         seed=seed,
         horizon=resolved_horizon,
     )
@@ -196,7 +188,6 @@ def _build_inference_tasks(
     maze_name: str,
     num_datasets: Optional[int],
     observable: bool,
-    device: str,
     base_seed: int,
     source_context_mode: NeuralContextMode,
     horizon: int | None,
@@ -225,7 +216,6 @@ def _build_inference_tasks(
                 maze_name,
                 normalized_compare_to,
                 observable,
-                device,
                 base_seed,
                 source_context_mode,
                 horizon,
@@ -243,7 +233,6 @@ def _evaluate_dataset_task(task: InferenceTask) -> dict[str, object]:
         maze_name,
         compare_to,
         observable,
-        device,
         seed,
         source_context_mode,
         requested_horizon,
@@ -278,7 +267,6 @@ def _evaluate_dataset_task(task: InferenceTask) -> dict[str, object]:
         maze_name=maze_name,
         evaluators=list(compare_to),
         observable=observable,
-        device=device,
         seed=seed,
         source_context_mode=source_context_mode,
         horizon=source_horizon,
@@ -336,7 +324,6 @@ def _execute_inference_tasks(
     *,
     source_agents: list[Agent],
     workers: int | None,
-    device: str,
     verbose: bool,
     uses_torch: bool,
     batch_label: str,
@@ -350,7 +337,6 @@ def _execute_inference_tasks(
         task_count,
         workers,
         uses_torch=uses_torch,
-        device=device,
     )
     worker_count = strategy.worker_count
 
@@ -360,9 +346,6 @@ def _execute_inference_tasks(
             f"{len(source_agents)} source agent(s) with {worker_count} worker(s) "
             f"for {batch_label} evaluators..."
         )
-        if strategy.worker_note is not None:
-            print(strategy.worker_note)
-
     start = time.perf_counter()
 
     if worker_count == 1:
@@ -394,7 +377,6 @@ def run_inference_experiment(
     observable: bool = True,
     verbose: bool = True,
     workers: int | None = None,
-    device: str = "auto",
     base_seed: int = DefaultParams.DEFAULT_SEED,
     source_context_mode: NeuralContextMode = DEFAULT_NEURAL_CONTEXT_MODE,
     horizon: int | None = None,
@@ -408,7 +390,7 @@ def run_inference_experiment(
     ensure_output_directories()
 
     normalized_compare_to = [_normalize_evaluator(item) for item in compare_to]
-    evaluator_batches = build_torch_batches(normalized_compare_to, device=device)
+    evaluator_batches = build_torch_batches(normalized_compare_to)
 
     total_task_count = 0
     reported_missing_sources: set[Agent] = set()
@@ -421,7 +403,6 @@ def run_inference_experiment(
             maze_name=maze_name,
             num_datasets=num_datasets,
             observable=observable,
-            device=device,
             base_seed=base_seed,
             source_context_mode=source_context_mode,
             horizon=horizon,
@@ -461,7 +442,6 @@ def run_inference_experiment(
             maze_name=maze_name,
             num_datasets=num_datasets,
             observable=observable,
-            device=device,
             base_seed=base_seed,
             source_context_mode=source_context_mode,
             horizon=horizon,
@@ -470,7 +450,6 @@ def run_inference_experiment(
             tasks,
             source_agents=source_agents,
             workers=workers,
-            device=device,
             verbose=verbose,
             uses_torch=batch_uses_torch,
             batch_label=batch_label,
@@ -504,11 +483,6 @@ def main() -> None:
         type=int,
         default=None,
         help="Number of worker processes (default: auto-capped to available CPUs)",
-    )
-    parser.add_argument(
-        "--device",
-        default="auto",
-        help="Torch device for neural evaluators: auto, cpu, cuda, or mps",
     )
     parser.add_argument(
         "--context-mode",
@@ -553,7 +527,6 @@ def main() -> None:
         observable=not args.pomdp,
         verbose=not args.quiet,
         workers=args.workers,
-        device=args.device,
         base_seed=args.seed,
         source_context_mode=args.context_mode,
         horizon=args.horizon,

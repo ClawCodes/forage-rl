@@ -37,7 +37,6 @@ def train_pretrained_agents(
     maze_name: str = "simple",
     num_episodes: int = DefaultParams.TRAINING_EPISODES * 5,
     observable: bool = True,
-    device: str = "auto",
     seed: int = DefaultParams.DEFAULT_SEED,
     verbose: bool = True,
     context_mode: NeuralContextMode = DEFAULT_NEURAL_CONTEXT_MODE,
@@ -62,7 +61,6 @@ def train_pretrained_agents(
             agent_type,
             maze,
             num_episodes=num_episodes,
-            device=device,
             seed=seed,
             context_mode=context_mode,
         )
@@ -82,7 +80,6 @@ def train_pretrained_agents(
             "observable": observable,
             "horizon": resolved_horizon,
             "seed": seed,
-            "device": agent.device,
             "context_mode": str(agent.context_mode),
             "num_episodes": num_episodes,
             "num_transitions": run_dataset.num_transitions(),
@@ -147,11 +144,6 @@ def main() -> None:
         help="Built-in maze spec name (e.g. simple, full)",
     )
     parser.add_argument(
-        "--device",
-        default="auto",
-        help="Torch device for neural agents: auto, cpu, cuda, or mps",
-    )
-    parser.add_argument(
         "--context-mode",
         type=validate_context_mode,
         default=DEFAULT_NEURAL_CONTEXT_MODE,
@@ -179,7 +171,6 @@ def main() -> None:
         maze_name=args.maze,
         num_episodes=args.num_episodes,
         observable=not args.pomdp,
-        device=args.device,
         seed=args.seed,
         verbose=not args.quiet,
         context_mode=args.context_mode,
