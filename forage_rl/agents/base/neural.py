@@ -39,39 +39,11 @@ class NeuralAgentBase(BaseAgent):
 
     agent_name: str
 
-    @staticmethod
-    def _resolve_learning_rate(
-        *,
-        alpha: float | None,
-        learning_rate: float,
-    ) -> float:
-        resolved_learning_rate = float(learning_rate)
-        if alpha is None:
-            return resolved_learning_rate
-
-        alpha_value = float(alpha)
-        if (not np.isfinite(alpha_value)) or alpha_value <= 0.0:
-            raise ValueError(
-                f"alpha must be a finite positive float when provided, got {alpha!r}."
-            )
-        if np.isclose(alpha_value, resolved_learning_rate):
-            return alpha_value
-        if np.isclose(
-            resolved_learning_rate, float(DefaultParams.NEURAL_LEARNING_RATE)
-        ):
-            return alpha_value
-        raise ValueError(
-            "Neural agents treat alpha as a legacy alias for learning_rate; got "
-            f"conflicting values alpha={alpha_value!r}, "
-            f"learning_rate={resolved_learning_rate!r}."
-        )
-
     def __init__(
         self,
         maze: "Maze",
         *,
         num_episodes: int = DefaultParams.TRAINING_EPISODES,
-        alpha: float | None = None,
         gamma: float = DefaultParams.GAMMA,
         beta: float = DefaultParams.BETA,
         learning_rate: float = DefaultParams.NEURAL_LEARNING_RATE,
@@ -88,10 +60,7 @@ class NeuralAgentBase(BaseAgent):
     ):
         super().__init__(maze, beta=beta, seed=seed)
         ensure_dwell_time_compatible(maze, consumer=type(self).__name__)
-        resolved_learning_rate = self._resolve_learning_rate(
-            alpha=alpha,
-            learning_rate=learning_rate,
-        )
+        resolved_learning_rate = float(learning_rate)
         require_non_negative_int("num_episodes", num_episodes)
         require_positive_float("learning_rate", resolved_learning_rate)
         require_positive_int("batch_size", batch_size)
@@ -99,7 +68,6 @@ class NeuralAgentBase(BaseAgent):
         require_positive_int("target_update_interval", target_update_interval)
         require_positive_float("gradient_clip", gradient_clip)
         self.num_episodes = num_episodes
-        self.alpha = resolved_learning_rate
         self.gamma = gamma
         self.learning_rate = resolved_learning_rate
         self.batch_size = batch_size
