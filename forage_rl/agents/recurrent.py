@@ -10,6 +10,7 @@ import numpy as np
 from forage_rl.types import RunDataset, TimedTransition, Trajectory
 from forage_rl.agents.base import NeuralAgentBase
 from forage_rl.config import DefaultParams
+from forage_rl.utils.validation import require_non_negative_int, require_positive_int
 
 
 class RecurrentQNetwork:
@@ -114,10 +115,10 @@ class RecurrentQAgent(NeuralAgentBase):
         recurrent_num_layers: int = DefaultParams.RECURRENT_NUM_LAYERS,
         **kwargs,
     ):
-        self._require_positive_int("sequence_length", sequence_length)
-        self._require_non_negative_int("burn_in", burn_in)
-        self._require_positive_int("recurrent_hidden_size", recurrent_hidden_size)
-        self._require_positive_int("recurrent_num_layers", recurrent_num_layers)
+        require_positive_int("sequence_length", sequence_length)
+        require_non_negative_int("burn_in", burn_in)
+        require_positive_int("recurrent_hidden_size", recurrent_hidden_size)
+        require_positive_int("recurrent_num_layers", recurrent_num_layers)
         self.sequence_length = sequence_length
         self.burn_in = burn_in
         self.recurrent_hidden_size = recurrent_hidden_size

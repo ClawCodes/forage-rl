@@ -19,6 +19,11 @@ from forage_rl.agents.context import (
 from forage_rl.config import DefaultParams
 from forage_rl.environments import Maze
 from forage_rl.utils.torch_support import require_torch, resolve_device
+from forage_rl.utils.validation import (
+    require_non_negative_int,
+    require_positive_float,
+    require_positive_int,
+)
 
 from .core import BaseAgent, ensure_time_spent_compatible
 
@@ -32,22 +37,6 @@ class NeuralAgentBase(BaseAgent):
     """Shared PyTorch-backed logic for neural agents."""
 
     agent_name: str
-
-    @staticmethod
-    def _require_positive_int(name: str, value: int) -> None:
-        if int(value) <= 0:
-            raise ValueError(f"{name} must be a positive integer, got {value!r}.")
-
-    @staticmethod
-    def _require_non_negative_int(name: str, value: int) -> None:
-        if int(value) < 0:
-            raise ValueError(f"{name} must be a non-negative integer, got {value!r}.")
-
-    @staticmethod
-    def _require_positive_float(name: str, value: float) -> None:
-        numeric_value = float(value)
-        if (not np.isfinite(numeric_value)) or numeric_value <= 0.0:
-            raise ValueError(f"{name} must be a finite positive float, got {value!r}.")
 
     @staticmethod
     def _resolve_learning_rate(
@@ -102,12 +91,12 @@ class NeuralAgentBase(BaseAgent):
             alpha=alpha,
             learning_rate=learning_rate,
         )
-        self._require_non_negative_int("num_episodes", num_episodes)
-        self._require_positive_float("learning_rate", resolved_learning_rate)
-        self._require_positive_int("batch_size", batch_size)
-        self._require_positive_int("replay_capacity", replay_capacity)
-        self._require_positive_int("target_update_interval", target_update_interval)
-        self._require_positive_float("gradient_clip", gradient_clip)
+        require_non_negative_int("num_episodes", num_episodes)
+        require_positive_float("learning_rate", resolved_learning_rate)
+        require_positive_int("batch_size", batch_size)
+        require_positive_int("replay_capacity", replay_capacity)
+        require_positive_int("target_update_interval", target_update_interval)
+        require_positive_float("gradient_clip", gradient_clip)
         self.num_episodes = num_episodes
         self.alpha = resolved_learning_rate
         self.gamma = gamma

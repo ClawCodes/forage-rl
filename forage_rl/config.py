@@ -1,8 +1,14 @@
 """Centralized configuration for directory paths and hyperparameters."""
 
-from math import isfinite
 from pathlib import Path
 from typing import ClassVar, Final
+
+from forage_rl.utils.validation import (
+    require_float_range,
+    require_non_negative_int,
+    require_positive_float,
+    require_positive_int,
+)
 
 __all__ = (
     "BASE_DIR",
@@ -112,10 +118,10 @@ class DefaultParams:
             "RECURRENT_SEQUENCE_LENGTH",
             "TARGET_UPDATE_INTERVAL",
         ):
-            cls._require_positive_int(name, getattr(cls, name))
+            require_positive_int(name, getattr(cls, name))
 
-        cls._require_non_negative_int("RECURRENT_BURN_IN", cls.RECURRENT_BURN_IN)
-        cls._require_non_negative_int("DEFAULT_SEED", cls.DEFAULT_SEED)
+        require_non_negative_int("RECURRENT_BURN_IN", cls.RECURRENT_BURN_IN)
+        require_non_negative_int("DEFAULT_SEED", cls.DEFAULT_SEED)
 
         for name in (
             "ALPHA",
@@ -127,10 +133,10 @@ class DefaultParams:
             "NEURAL_LEARNING_RATE",
             "GRADIENT_CLIP",
         ):
-            cls._require_positive_float(name, getattr(cls, name))
+            require_positive_float(name, getattr(cls, name))
 
-        cls._require_float_range("EPSILON", cls.EPSILON, minimum=0.0, maximum=1.0)
-        cls._require_float_range(
+        require_float_range("EPSILON", cls.EPSILON, minimum=0.0, maximum=1.0)
+        require_float_range(
             "GAMMA",
             cls.GAMMA,
             minimum=0.0,
@@ -145,57 +151,6 @@ class DefaultParams:
         if cls.RECURRENT_BURN_IN >= cls.RECURRENT_SEQUENCE_LENGTH:
             raise ValueError(
                 "RECURRENT_BURN_IN must be less than RECURRENT_SEQUENCE_LENGTH."
-            )
-
-    @staticmethod
-    def _require_positive_int(name: str, value: int) -> None:
-        if not isinstance(value, int) or isinstance(value, bool) or value <= 0:
-            raise ValueError(f"{name} must be a positive integer, got {value!r}.")
-
-    @staticmethod
-    def _require_non_negative_int(name: str, value: int) -> None:
-        if not isinstance(value, int) or isinstance(value, bool) or value < 0:
-            raise ValueError(f"{name} must be a non-negative integer, got {value!r}.")
-
-    @staticmethod
-    def _require_positive_float(name: str, value: float) -> None:
-        if (
-            not isinstance(value, int | float)
-            or isinstance(value, bool)
-            or not isfinite(float(value))
-            or value <= 0.0
-        ):
-            raise ValueError(f"{name} must be a finite positive float, got {value!r}.")
-
-    @staticmethod
-    def _require_float_range(
-        name: str,
-        value: float,
-        *,
-        minimum: float,
-        maximum: float,
-        include_minimum: bool = True,
-        include_maximum: bool = True,
-    ) -> None:
-        if not isinstance(value, int | float) or isinstance(value, bool):
-            raise ValueError(f"{name} must be a finite float, got {value!r}.")
-
-        numeric_value = float(value)
-        if not isfinite(numeric_value):
-            raise ValueError(f"{name} must be a finite float, got {value!r}.")
-
-        minimum_ok = (
-            numeric_value >= minimum if include_minimum else numeric_value > minimum
-        )
-        maximum_ok = (
-            numeric_value <= maximum if include_maximum else numeric_value < maximum
-        )
-        if not minimum_ok or not maximum_ok:
-            lower_bracket = "[" if include_minimum else "("
-            upper_bracket = "]" if include_maximum else ")"
-            raise ValueError(
-                f"{name} must be in range "
-                f"{lower_bracket}{minimum}, {maximum}{upper_bracket}, got {value!r}."
             )
 
 

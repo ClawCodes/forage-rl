@@ -8,6 +8,7 @@ import numpy as np
 
 from forage_rl.types import RunDataset, TimedTransition, Trajectory
 from forage_rl.agents.base import NeuralAgentBase
+from forage_rl.utils.validation import require_non_negative_int
 
 
 class DQNAgent(NeuralAgentBase):
@@ -27,7 +28,7 @@ class DQNAgent(NeuralAgentBase):
         resolved_warmup_steps = (
             self.batch_size if warmup_steps is None else warmup_steps
         )
-        self._require_non_negative_int("warmup_steps", resolved_warmup_steps)
+        require_non_negative_int("warmup_steps", resolved_warmup_steps)
         self.warmup_steps = int(resolved_warmup_steps)
 
     def _build_model(self):
