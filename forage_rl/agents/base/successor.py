@@ -2,10 +2,12 @@
 
 import numpy as np
 
-from forage_rl.agents.base import TabularAgentBase, ensure_time_spent_compatible
 from forage_rl.agents.q_table import QTable
 from forage_rl.config import DefaultParams
 from forage_rl.environments import Maze
+
+from .core import ensure_time_spent_compatible
+from .tabular import TabularAgentBase
 
 
 class BaseSRAgent(TabularAgentBase):

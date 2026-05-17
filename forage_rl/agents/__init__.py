@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, Any
 
+from .base import BaseAgent, BaseSRAgent, NeuralAgentBase, TabularAgentBase
 from .model_based import MBRL
 from .q_learning import QLearning, QLearningTime
 from .q_table import QTable
@@ -12,7 +13,6 @@ from .identities import EvaluatorMode, EvaluatorIdentity, PolicyIdentity
 from .sr_dyna import SRDynaAgent
 from .sr_mb import SRMBAgent
 from .sr_td import SRTDAgent
-from .successor_base import BaseSRAgent
 from .value_iteration import ValueIterationSolver
 
 if TYPE_CHECKING:
@@ -20,6 +20,7 @@ if TYPE_CHECKING:
     from .recurrent import ElmanAgent, GRUAgent, LSTMAgent
 
 __all__ = [
+    "BaseAgent",
     "BaseSRAgent",
     "DQNAgent",
     "ElmanAgent",
@@ -29,6 +30,7 @@ __all__ = [
     "GRUAgent",
     "LSTMAgent",
     "MBRL",
+    "NeuralAgentBase",
     "PolicyIdentity",
     "QLearning",
     "QLearningTime",
@@ -37,6 +39,7 @@ __all__ = [
     "SRDynaAgent",
     "SRMBAgent",
     "SRTDAgent",
+    "TabularAgentBase",
     "ValueIterationSolver",
 ]
 

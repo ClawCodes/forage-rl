@@ -9,7 +9,6 @@ from typing import Any, TypedDict
 
 import numpy as np
 
-from forage_rl.agents.base import BaseAgent, ensure_time_spent_compatible
 from forage_rl.agents.context import (
     DEFAULT_NEURAL_CONTEXT_MODE,
     NeuralContextMode,
@@ -20,6 +19,8 @@ from forage_rl.agents.context import (
 from forage_rl.config import DefaultParams
 from forage_rl.environments import Maze
 from forage_rl.utils.torch_support import require_torch, resolve_device
+
+from .core import BaseAgent, ensure_time_spent_compatible
 
 
 class NeuralContext(TypedDict):
