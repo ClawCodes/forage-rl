@@ -4,6 +4,7 @@ import numpy as np
 
 from forage_rl.types import RunDataset, TimedTransition, Trajectory
 from forage_rl.agents.base import BaseSRAgent
+from forage_rl.agents.base.time import next_dwell_time
 from forage_rl.config import DefaultParams
 from forage_rl.environments import Maze
 
@@ -146,10 +147,11 @@ class SRDynaAgent(BaseSRAgent):
                 self._sync_q_cache(state)
 
                 prev_sa_flat = sa_flat
-                time_spent = self.next_time_spent(
+                time_spent = next_dwell_time(
                     state,
                     timed_t.next_state,
                     time_spent,
+                    horizon=self.maze.horizon,
                 )
                 state = timed_t.next_state
 

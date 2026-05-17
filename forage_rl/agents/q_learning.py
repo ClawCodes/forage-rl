@@ -7,7 +7,8 @@ from forage_rl.config import DefaultParams
 from forage_rl.environments import Maze
 
 from ..types import Transition
-from .base import TabularAgentBase, ensure_time_spent_compatible
+from .base import TabularAgentBase
+from .base.time import ensure_dwell_time_compatible, next_dwell_time
 from .q_table import QTable
 
 
@@ -111,7 +112,7 @@ class QLearningTime(TabularAgentBase):
         beta: float = DefaultParams.BETA,
         seed: int | None = None,
     ):
-        ensure_time_spent_compatible(maze, consumer=type(self).__name__)
+        ensure_dwell_time_compatible(maze, consumer=type(self).__name__)
         super().__init__(maze, q_table=QTable(maze, timed=True), beta=beta, seed=seed)
         self.num_episodes = num_episodes
         self.alpha = alpha
@@ -125,10 +126,11 @@ class QLearningTime(TabularAgentBase):
 
     def update_q_value(self, t: TimedTransition):
         """Update Q-value using TD learning."""
-        next_time_spent = self.next_time_spent(
+        next_time_spent = next_dwell_time(
             t.state,
             t.next_state,
             t.time_spent,
+            horizon=self.maze.horizon,
         )
         td_target = t.reward + self.gamma * self.q_table.max_value(
             t.next_state, next_time_spent
@@ -192,7 +194,12 @@ class QLearningTime(TabularAgentBase):
                 self.update_q_value(timed_transition)
 
                 next_state = timed_transition.next_state
-                time_spent = self.next_time_spent(state, next_state, time_spent)
+                time_spent = next_dwell_time(
+                    state,
+                    next_state,
+                    time_spent,
+                    horizon=self.maze.horizon,
+                )
 
                 state = next_state
                 max_time_spent = max(max_time_spent, time_spent)

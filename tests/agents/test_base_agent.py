@@ -4,6 +4,7 @@ import numpy as np
 import pytest
 
 from forage_rl.agents.base import BaseAgent, TabularAgentBase
+from forage_rl.agents.base.time import next_dwell_time
 from forage_rl.agents.q_table import QTable
 from forage_rl.agents.sr_td import SRTDAgent
 from forage_rl.environments import Maze
@@ -111,17 +112,12 @@ def test_choose_action_boltzmann_accepts_array_like_values():
     assert action in {0, 1}
 
 
-def test_next_time_spent_clamps_same_state_count_to_horizon():
-    agent = _agent()
-
-    assert (
-        agent.next_time_spent(0, 0, agent.maze.horizon - 1)
-        == agent.maze.horizon - 1
-    )
+def test_next_dwell_time_clamps_same_state_count_to_horizon():
+    assert next_dwell_time(0, 0, 4, horizon=5) == 4
 
 
-def test_next_time_spent_resets_after_state_change():
-    assert _agent().next_time_spent(0, 1, 4) == 0
+def test_next_dwell_time_resets_after_state_change():
+    assert next_dwell_time(0, 1, 4, horizon=5) == 0
 
 
 def test_tabular_print_policy_uses_action_labels_and_policy_shape(capsys):

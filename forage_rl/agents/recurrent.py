@@ -9,6 +9,7 @@ import numpy as np
 
 from forage_rl.types import RunDataset, TimedTransition, Trajectory
 from forage_rl.agents.base import NeuralAgentBase
+from forage_rl.agents.base.time import next_dwell_time
 from forage_rl.config import DefaultParams
 from forage_rl.utils.validation import require_non_negative_int, require_positive_int
 
@@ -410,10 +411,11 @@ class RecurrentQAgent(NeuralAgentBase):
             )
             log_likelihoods.append(float(np.log(action_probs[transition.action])))
 
-            next_time_spent = self.next_time_spent(
+            next_time_spent = next_dwell_time(
                 transition.state,
                 transition.next_state,
                 time_spent,
+                horizon=self.maze.horizon,
             )
             self._store_step(
                 transition.state,
@@ -462,10 +464,11 @@ class RecurrentQAgent(NeuralAgentBase):
                 )
                 episode_transitions.append(timed_transition)
 
-                next_time_spent = self.next_time_spent(
+                next_time_spent = next_dwell_time(
                     state,
                     timed_transition.next_state,
                     time_spent,
+                    horizon=self.maze.horizon,
                 )
                 self._store_step(
                     timed_transition.state,

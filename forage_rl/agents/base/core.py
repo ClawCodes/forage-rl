@@ -51,12 +51,6 @@ class BaseAgent(ABC):
         action_probs = self.boltzmann_action_probs(q_values)
         return int(self.rng.choice(len(action_probs), p=action_probs))
 
-    def next_time_spent(self, state: int, next_state: int, time_spent: int) -> int:
-        """Return the next consecutive-decision count for time-spent agents."""
-        if state != next_state:
-            return 0
-        return min(time_spent + 1, self.maze.horizon - 1)
-
     @abstractmethod
     def simulate(self, trajectory: Trajectory) -> list[float]:
         """Evaluate one episode under this agent's learning rule."""
@@ -66,13 +60,3 @@ class BaseAgent(ABC):
     def train(self, verbose: bool = True) -> RunDataset:
         """Train the agent on the provided maze and return one run dataset."""
         ...
-
-
-def ensure_time_spent_compatible(maze: Maze, *, consumer: str) -> None:
-    """Reject explicit transition-duration specs for time-spent based algorithms."""
-    if maze.maze_spec.uses_transition_durations:
-        raise ValueError(
-            f"{consumer} does not support maze specs with explicit transition durations "
-            "because it models time_spent as consecutive same-state decisions rather "
-            "than elapsed transition duration."
-        )

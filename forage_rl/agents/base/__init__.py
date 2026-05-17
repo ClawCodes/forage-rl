@@ -1,6 +1,6 @@
 """Base classes shared by agent implementations."""
 
-from .core import BaseAgent, ensure_time_spent_compatible
+from .core import BaseAgent
 from .neural import NeuralAgentBase, NeuralContext
 from .successor import BaseSRAgent
 from .tabular import TabularAgentBase
@@ -11,5 +11,4 @@ __all__ = [
     "NeuralAgentBase",
     "NeuralContext",
     "TabularAgentBase",
-    "ensure_time_spent_compatible",
 ]

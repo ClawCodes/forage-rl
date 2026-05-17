@@ -25,7 +25,8 @@ from forage_rl.utils.validation import (
     require_positive_int,
 )
 
-from .core import BaseAgent, ensure_time_spent_compatible
+from .core import BaseAgent
+from .time import ensure_dwell_time_compatible
 
 
 class NeuralContext(TypedDict):
@@ -86,7 +87,7 @@ class NeuralAgentBase(BaseAgent):
         seed: int | None = None,
     ):
         super().__init__(maze, beta=beta, seed=seed)
-        ensure_time_spent_compatible(maze, consumer=type(self).__name__)
+        ensure_dwell_time_compatible(maze, consumer=type(self).__name__)
         resolved_learning_rate = self._resolve_learning_rate(
             alpha=alpha,
             learning_rate=learning_rate,
