@@ -73,7 +73,11 @@ class SRTDAgent(BaseSRAgent):
                 episode_transitions.append(timed_t)
                 self._step_update(timed_t)
 
-                time_spent = time_spent + 1 if state == timed_t.next_state else 0
+                time_spent = self.next_time_spent(
+                    state,
+                    timed_t.next_state,
+                    time_spent,
+                )
                 state = timed_t.next_state
 
             trajectories.append(Trajectory(transitions=episode_transitions))

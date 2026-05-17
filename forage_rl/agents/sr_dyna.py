@@ -146,7 +146,11 @@ class SRDynaAgent(BaseSRAgent):
                 self._sync_q_cache(state)
 
                 prev_sa_flat = sa_flat
-                time_spent = time_spent + 1 if state == timed_t.next_state else 0
+                time_spent = self.next_time_spent(
+                    state,
+                    timed_t.next_state,
+                    time_spent,
+                )
                 state = timed_t.next_state
 
             trajectories.append(Trajectory(transitions=episode_transitions))

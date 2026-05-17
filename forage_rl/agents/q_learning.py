@@ -7,11 +7,11 @@ from forage_rl.config import DefaultParams
 from forage_rl.environments import Maze
 
 from ..types import Transition
-from .base import BaseAgent, ensure_time_spent_compatible
+from .base import TabularAgentBase, ensure_time_spent_compatible
 from .q_table import QTable
 
 
-class QLearning(BaseAgent):
+class QLearning(TabularAgentBase):
     """Basic Q-learning agent without time dimension. (i.e. Q(s, a))
 
     Uses epsilon-greedy exploration.
@@ -28,14 +28,13 @@ class QLearning(BaseAgent):
         decay_rate: float = 0.995,
         seed: int | None = None,
     ):
-        super().__init__(maze, seed=seed)
+        super().__init__(maze, q_table=QTable(maze, timed=False), seed=seed)
         self.num_episodes = num_episodes
         self.alpha = alpha
         self.gamma = gamma
         self.epsilon = epsilon
         self.min_epsilon = min_epsilon
         self.decay_rate = decay_rate
-        self.q_table = QTable(maze, timed=False)
         self.q_history: list[list[float]] = [
             [] for _ in range(self.q_table.n_obs * self.maze.num_actions)
         ]
@@ -96,7 +95,7 @@ class QLearning(BaseAgent):
         return RunDataset(trajectories=trajectories)
 
 
-class QLearningTime(BaseAgent):
+class QLearningTime(TabularAgentBase):
     """
     Q-learning agent with time-aware state representation. (i.e. Q(s, t, a))
 
@@ -112,12 +111,11 @@ class QLearningTime(BaseAgent):
         beta: float = DefaultParams.BETA,
         seed: int | None = None,
     ):
-        super().__init__(maze, beta, seed=seed)
         ensure_time_spent_compatible(maze, consumer=type(self).__name__)
+        super().__init__(maze, q_table=QTable(maze, timed=True), beta=beta, seed=seed)
         self.num_episodes = num_episodes
         self.alpha = alpha
         self.gamma = gamma
-        self.q_table = QTable(maze, timed=True)
 
     def choose_action(self, state: int, time_spent: int) -> int:
         """Choose action using Boltzmann exploration. Returns local action index."""
@@ -127,11 +125,11 @@ class QLearningTime(BaseAgent):
 
     def update_q_value(self, t: TimedTransition):
         """Update Q-value using TD learning."""
-        if t.state == t.next_state:
-            next_time_spent = min(t.time_spent + 1, self.maze.horizon - 1)
-        else:
-            next_time_spent = 0
-
+        next_time_spent = self.next_time_spent(
+            t.state,
+            t.next_state,
+            t.time_spent,
+        )
         td_target = t.reward + self.gamma * self.q_table.max_value(
             t.next_state, next_time_spent
         )
@@ -194,10 +192,7 @@ class QLearningTime(BaseAgent):
                 self.update_q_value(timed_transition)
 
                 next_state = timed_transition.next_state
-                if state == next_state:
-                    time_spent += 1
-                else:
-                    time_spent = 0
+                time_spent = self.next_time_spent(state, next_state, time_spent)
 
                 state = next_state
                 max_time_spent = max(max_time_spent, time_spent)

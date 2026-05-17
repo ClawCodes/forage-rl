@@ -1,16 +1,16 @@
 """Model-based reinforcement learning agent."""
 
 import numpy as np
-from .base import BaseAgent
-from .q_table import QTable
 
 from forage_rl.config import DefaultParams
-from forage_rl.types import RunDataset, TimedTransition, Trajectory
 from forage_rl.environments import Maze
-from .base import ensure_time_spent_compatible
+from forage_rl.types import RunDataset, TimedTransition, Trajectory
+
+from .base import TabularAgentBase, ensure_time_spent_compatible
+from .q_table import QTable
 
 
-class MBRL(BaseAgent):
+class MBRL(TabularAgentBase):
     """
     Model-based RL using value iteration with known dynamics and learned rewards.
 
@@ -28,12 +28,11 @@ class MBRL(BaseAgent):
         beta: float = DefaultParams.BETA,
         seed: int | None = None,
     ):
-        super().__init__(maze, beta, seed=seed)
         ensure_time_spent_compatible(maze, consumer=type(self).__name__)
+        super().__init__(maze, q_table=QTable(maze, timed=True), beta=beta, seed=seed)
         self.num_episodes = num_episodes
         self.gamma = gamma
         self.num_planning_steps = num_planning_steps
-        self.q_table = QTable(maze, timed=True)
         self.r_table = QTable(maze, timed=True)
         self.count = QTable(maze, timed=True)
 
@@ -143,10 +142,7 @@ class MBRL(BaseAgent):
                 self.r_table.update(state, action, delta, time_spent)
 
                 next_state = timed_transition.next_state
-                if state == next_state:
-                    time_spent += 1
-                else:
-                    time_spent = 0
+                time_spent = self.next_time_spent(state, next_state, time_spent)
 
                 state = next_state
 

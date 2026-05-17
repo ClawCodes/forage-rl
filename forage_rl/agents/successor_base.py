@@ -2,13 +2,13 @@
 
 import numpy as np
 
-from forage_rl.agents.base import BaseAgent
+from forage_rl.agents.base import TabularAgentBase, ensure_time_spent_compatible
 from forage_rl.agents.q_table import QTable
 from forage_rl.config import DefaultParams
 from forage_rl.environments import Maze
 
 
-class BaseSRAgent(BaseAgent):
+class BaseSRAgent(TabularAgentBase):
     """
     Base class for Successor Representation agents.
 
@@ -35,8 +35,8 @@ class BaseSRAgent(BaseAgent):
         beta: float = DefaultParams.BETA,
         seed: int | None = None,
     ):
-        super().__init__(maze, beta, seed=seed)
-        self.q_table = QTable(maze, timed=True)  # Q-value cache; overrides base default
+        ensure_time_spent_compatible(maze, consumer=type(self).__name__)
+        super().__init__(maze, q_table=QTable(maze, timed=True), beta=beta, seed=seed)
 
         n = maze.observation_space.n  # type: ignore
         self.M = np.eye(n)  # (n, n) successor matrix

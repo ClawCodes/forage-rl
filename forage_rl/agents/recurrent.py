@@ -409,10 +409,10 @@ class RecurrentQAgent(NeuralAgentBase):
             )
             log_likelihoods.append(float(np.log(action_probs[transition.action])))
 
-            next_time_spent = (
-                min(time_spent + 1, self.maze.horizon - 1)
-                if transition.state == transition.next_state
-                else 0
+            next_time_spent = self.next_time_spent(
+                transition.state,
+                transition.next_state,
+                time_spent,
             )
             self._store_step(
                 transition.state,
@@ -461,10 +461,10 @@ class RecurrentQAgent(NeuralAgentBase):
                 )
                 episode_transitions.append(timed_transition)
 
-                next_time_spent = (
-                    min(time_spent + 1, self.maze.horizon - 1)
-                    if state == timed_transition.next_state
-                    else 0
+                next_time_spent = self.next_time_spent(
+                    state,
+                    timed_transition.next_state,
+                    time_spent,
                 )
                 self._store_step(
                     timed_transition.state,
