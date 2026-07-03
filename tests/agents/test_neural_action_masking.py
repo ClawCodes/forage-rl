@@ -7,6 +7,75 @@ from forage_rl.agents.registry import Agent  # noqa: E402
 from forage_rl.environments import Maze  # noqa: E402
 
 
+def test_neural_agent_rejects_unknown_init_mode():
+    maze = Maze.from_spec("simple", seed=0)
+
+    with pytest.raises(ValueError, match="init_mode"):
+        get_agent(Agent.DQN, maze, init_mode="pretained", num_episodes=1, seed=0)
+
+
+@pytest.mark.parametrize("gamma", [0.0, -0.1, 1.1, float("inf"), float("nan")])
+def test_neural_agent_rejects_invalid_gamma(gamma):
+    maze = Maze.from_spec("simple", seed=0)
+
+    with pytest.raises(ValueError, match="gamma"):
+        get_agent(Agent.DQN, maze, gamma=gamma, num_episodes=1, seed=0)
+
+
+def test_pretrained_checkpoint_requires_existing_file(tmp_path):
+    maze = Maze.from_spec("simple", seed=0)
+    checkpoint_path = tmp_path / "missing.pt"
+
+    with pytest.raises(FileNotFoundError, match="Checkpoint file does not exist"):
+        get_agent(
+            Agent.DQN,
+            maze,
+            init_mode="pretrained",
+            checkpoint_path=checkpoint_path,
+            num_episodes=1,
+            seed=0,
+        )
+
+
+def test_load_checkpoint_rejects_directory_path(tmp_path):
+    maze = Maze.from_spec("simple", seed=0)
+    agent = get_agent(Agent.DQN, maze, num_episodes=1, seed=0)
+
+    with pytest.raises(ValueError, match="must point to a file"):
+        agent.load_checkpoint(tmp_path)
+
+
+def test_load_checkpoint_rejects_non_mapping_payload(tmp_path):
+    maze = Maze.from_spec("simple", seed=0)
+    agent = get_agent(Agent.DQN, maze, num_episodes=1, seed=0)
+    checkpoint_path = tmp_path / "bad.pt"
+    torch.save(["not", "a", "checkpoint"], checkpoint_path)
+
+    with pytest.raises(ValueError, match="must contain a mapping"):
+        agent.load_checkpoint(checkpoint_path)
+
+
+def test_load_checkpoint_rejects_missing_required_keys(tmp_path):
+    maze = Maze.from_spec("simple", seed=0)
+    agent = get_agent(Agent.DQN, maze, num_episodes=1, seed=0)
+    checkpoint_path = tmp_path / "bad.pt"
+    torch.save({"feature_schema_version": agent.feature_schema_version}, checkpoint_path)
+
+    with pytest.raises(ValueError, match="missing required key"):
+        agent.load_checkpoint(checkpoint_path)
+
+
+def test_load_checkpoint_rejects_invalid_metadata_json(tmp_path):
+    maze = Maze.from_spec("simple", seed=0)
+    agent = get_agent(Agent.DQN, maze, num_episodes=1, seed=0)
+    checkpoint_path = tmp_path / "checkpoint.pt"
+    agent.save_checkpoint(checkpoint_path)
+    checkpoint_path.with_suffix(".json").write_text("not json", encoding="utf-8")
+
+    with pytest.raises(ValueError, match="not valid JSON"):
+        agent.load_checkpoint(checkpoint_path)
+
+
 @pytest.mark.parametrize(
     "agent_type",
     [Agent.DQN, Agent.ELMAN, Agent.GRU, Agent.LSTM],

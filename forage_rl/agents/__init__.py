@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, Any
 
-from .base import BaseAgent, BaseSRAgent, NeuralAgentBase, TabularAgentBase
+from .base import BaseAgent, BaseNeuralAgent, BaseSuccessorAgent, BaseTabularAgent
 from .model_based import MBRL
 from .q_learning import QLearning, QLearningTime
 from .q_table import QTable
@@ -21,7 +21,9 @@ if TYPE_CHECKING:
 
 __all__ = [
     "BaseAgent",
-    "BaseSRAgent",
+    "BaseNeuralAgent",
+    "BaseSuccessorAgent",
+    "BaseTabularAgent",
     "DQNAgent",
     "ElmanAgent",
     "EvaluatorIdentity",
@@ -30,7 +32,6 @@ __all__ = [
     "GRUAgent",
     "LSTMAgent",
     "MBRL",
-    "NeuralAgentBase",
     "PolicyIdentity",
     "QLearning",
     "QLearningTime",
@@ -39,7 +40,6 @@ __all__ = [
     "SRDynaAgent",
     "SRMBAgent",
     "SRTDAgent",
-    "TabularAgentBase",
     "ValueIterationSolver",
 ]
 

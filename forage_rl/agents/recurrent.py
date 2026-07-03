@@ -8,8 +8,8 @@ from typing import TypedDict
 import numpy as np
 
 from forage_rl.types import RunDataset, TimedTransition, Trajectory
-from forage_rl.agents.base import NeuralAgentBase
-from forage_rl.agents.base.time import next_dwell_time
+from forage_rl.agents.base import BaseNeuralAgent
+from forage_rl.agents.base.dwell_time import next_time_spent
 from forage_rl.config import DefaultParams
 from forage_rl.utils.validation import require_non_negative_int, require_positive_int
 
@@ -101,7 +101,7 @@ class SampledRecurrentWindow(TypedDict):
     loss_start_index: int
 
 
-class RecurrentQAgent(NeuralAgentBase):
+class RecurrentQAgent(BaseNeuralAgent):
     """Shared recurrent Q-agent with sequence replay over full episodes."""
 
     recurrent_core: str
@@ -411,7 +411,7 @@ class RecurrentQAgent(NeuralAgentBase):
             )
             log_likelihoods.append(float(np.log(action_probs[transition.action])))
 
-            next_time_spent = next_dwell_time(
+            updated_time_spent = next_time_spent(
                 transition.state,
                 transition.next_state,
                 time_spent,
@@ -425,7 +425,7 @@ class RecurrentQAgent(NeuralAgentBase):
                 transition.action,
                 transition.reward,
                 transition.next_state,
-                next_time_spent,
+                updated_time_spent,
                 step_index == len(trajectory.transitions) - 1,
             )
             self.training_steps += 1
@@ -464,7 +464,7 @@ class RecurrentQAgent(NeuralAgentBase):
                 )
                 episode_transitions.append(timed_transition)
 
-                next_time_spent = next_dwell_time(
+                updated_time_spent = next_time_spent(
                     state,
                     timed_transition.next_state,
                     time_spent,
@@ -478,7 +478,7 @@ class RecurrentQAgent(NeuralAgentBase):
                     timed_transition.action,
                     timed_transition.reward,
                     timed_transition.next_state,
-                    next_time_spent,
+                    updated_time_spent,
                     done,
                 )
                 self.training_steps += 1
@@ -486,7 +486,7 @@ class RecurrentQAgent(NeuralAgentBase):
                 self.maybe_sync_target_network()
 
                 state = timed_transition.next_state
-                time_spent = next_time_spent
+                time_spent = updated_time_spent
                 context = self.next_context(
                     timed_transition.action,
                     timed_transition.reward,

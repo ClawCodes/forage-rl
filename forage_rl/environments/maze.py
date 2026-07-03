@@ -15,8 +15,7 @@ from .specs import (
     MazeMeta,
     MazeSpec,
     StateSpec,
-    TransitionDurationSpec,
-    TransitionStepSpec,
+    TransitionSpec,
 )
 from ..config import DefaultParams
 
@@ -75,7 +74,7 @@ class Maze(gym.Env):
         seed: Optional[int] = None,
         rng: Optional[np.random.Generator] = None,
         horizon: Optional[int] = None,
-        observable: Optional[bool] = None
+        observable: Optional[bool] = None,
     ) -> None:
         """Initialize maze dynamics from a validated spec or TOML file."""
         super().__init__()
@@ -115,14 +114,6 @@ class Maze(gym.Env):
 
         # Precomputed transition tables
         self._transitions_by_state_action = maze_spec.transition_map()
-        self._transition_duration_by_edge: dict[tuple[int, int, int], int] = {}
-        if maze_spec.uses_transition_durations:
-            self._transition_duration_by_edge = {
-                (row.state, row.action, row.next_state): row.duration
-                for row in maze_spec.transitions
-                if isinstance(row, TransitionDurationSpec)
-            }
-
         self.reward_models = [
             ForagingReward(
                 decay=state_spec.decay,
@@ -143,7 +134,11 @@ class Maze(gym.Env):
         ] = {}
         # Gymnasium spaces
         self.action_space = Discrete(self.num_actions)
-        self.observation_space = Discrete(self.num_states) if self.observable else Discrete(self.num_observations)
+        self.observation_space = (
+            Discrete(self.num_states)
+            if self.observable
+            else Discrete(self.num_observations)
+        )
 
     def _build_state_observation_map(self) -> dict[int, int]:
         """Build mapping from concrete states to observation groups."""
@@ -247,7 +242,6 @@ class Maze(gym.Env):
                 )
         return list(reference_actions)
 
-
     def transition_distribution(
         self, state_idx: int, action_idx: int
     ) -> list[tuple[int, float]]:
@@ -325,23 +319,9 @@ class Maze(gym.Env):
         next_state_ids, transition_probs = zip(*transition_distribution)
         return int(self.rng.choice(next_state_ids, p=transition_probs))
 
-    def transition_duration(
-        self, state_idx: int, action_idx: int, next_state_idx: int
-    ) -> int:
-        """Return time cost for a concrete ``(state, action, next_state)`` edge."""
-        if not self.maze_spec.uses_transition_durations:
-            return 1
-
-        transition_key = (state_idx, action_idx, next_state_idx)
-        try:
-            return self._transition_duration_by_edge[transition_key]
-        except KeyError as exc:
-            raise ValueError(
-                "No transition duration defined for "
-                f"state={state_idx}, action={action_idx}, next_state={next_state_idx}"
-            ) from exc
-
-    def _get_reward(self, prev_state_idx: int, action_idx: int, next_state_idx: int) -> float:
+    def _get_reward(
+        self, prev_state_idx: int, action_idx: int, next_state_idx: int
+    ) -> float:
         """Return reward for a transition with explicit blocked-leave semantics."""
         if prev_state_idx != next_state_idx:
             for reward_model in self.reward_models:
@@ -405,12 +385,10 @@ class Maze(gym.Env):
         self._validate_action(action)
         prev_state = self.state
         next_state = self._sample_next_state(prev_state, action)
-        duration = self.transition_duration(prev_state, action, next_state)
         reward = self._get_reward(prev_state, action, next_state)
-        blocked_transition = prev_state == next_state and action != self._stay_action_idx
 
         self.state = next_state
-        self.time += duration
+        self.time += 1
         truncated = self.time >= self.horizon
 
         info = {"prev_state": prev_state, "action": action, "true_state": self.state}
@@ -432,7 +410,9 @@ class Maze(gym.Env):
         """
         obs, reward, terminated, truncated, info = self.step(action)
         transition = Transition(
-            state=info["prev_state"] if self.observable else self._observe(info["prev_state"]),
+            state=info["prev_state"]
+            if self.observable
+            else self._observe(info["prev_state"]),
             action=info["action"],
             reward=reward,
             next_state=obs,
@@ -490,10 +470,10 @@ def _simple_spec_from_decays(
             ),
         ],
         transitions=[
-            TransitionStepSpec(state=0, action=0, next_state=0, prob=1.0),
-            TransitionStepSpec(state=0, action=1, next_state=1, prob=1.0),
-            TransitionStepSpec(state=1, action=0, next_state=1, prob=1.0),
-            TransitionStepSpec(state=1, action=1, next_state=0, prob=1.0),
+            TransitionSpec(state=0, action=0, next_state=0, prob=1.0),
+            TransitionSpec(state=0, action=1, next_state=1, prob=1.0),
+            TransitionSpec(state=1, action=0, next_state=1, prob=1.0),
+            TransitionSpec(state=1, action=1, next_state=0, prob=1.0),
         ],
     )
 

@@ -7,12 +7,12 @@ from forage_rl.config import DefaultParams
 from forage_rl.environments import Maze
 
 from ..types import Transition
-from .base import TabularAgentBase
-from .base.time import ensure_dwell_time_compatible, next_dwell_time
+from .base import BaseTabularAgent
+from .base.dwell_time import next_time_spent
 from .q_table import QTable
 
 
-class QLearning(TabularAgentBase):
+class QLearning(BaseTabularAgent):
     """Basic Q-learning agent without time dimension. (i.e. Q(s, a))
 
     Uses epsilon-greedy exploration.
@@ -96,7 +96,7 @@ class QLearning(TabularAgentBase):
         return RunDataset(trajectories=trajectories)
 
 
-class QLearningTime(TabularAgentBase):
+class QLearningTime(BaseTabularAgent):
     """
     Q-learning agent with time-aware state representation. (i.e. Q(s, t, a))
 
@@ -112,7 +112,6 @@ class QLearningTime(TabularAgentBase):
         beta: float = DefaultParams.BETA,
         seed: int | None = None,
     ):
-        ensure_dwell_time_compatible(maze, consumer=type(self).__name__)
         super().__init__(maze, q_table=QTable(maze, timed=True), beta=beta, seed=seed)
         self.num_episodes = num_episodes
         self.alpha = alpha
@@ -126,14 +125,14 @@ class QLearningTime(TabularAgentBase):
 
     def update_q_value(self, t: TimedTransition):
         """Update Q-value using TD learning."""
-        next_time_spent = next_dwell_time(
+        updated_time_spent = next_time_spent(
             t.state,
             t.next_state,
             t.time_spent,
             horizon=self.maze.horizon,
         )
         td_target = t.reward + self.gamma * self.q_table.max_value(
-            t.next_state, next_time_spent
+            t.next_state, updated_time_spent
         )
         td_error = td_target - self.q_table.get(t.state, t.action, t.time_spent)
         self.q_table.update(t.state, t.action, self.alpha * td_error, t.time_spent)
@@ -194,7 +193,7 @@ class QLearningTime(TabularAgentBase):
                 self.update_q_value(timed_transition)
 
                 next_state = timed_transition.next_state
-                time_spent = next_dwell_time(
+                time_spent = next_time_spent(
                     state,
                     next_state,
                     time_spent,

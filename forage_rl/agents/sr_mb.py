@@ -3,13 +3,13 @@
 import numpy as np
 
 from forage_rl.types import RunDataset, TimedTransition, Trajectory
-from forage_rl.agents.base import BaseSRAgent
-from forage_rl.agents.base.time import next_dwell_time
+from forage_rl.agents.base import BaseSuccessorAgent
+from forage_rl.agents.base.dwell_time import next_time_spent
 from forage_rl.config import DefaultParams
 from forage_rl.environments import Maze
 
 
-class SRMBAgent(BaseSRAgent):
+class SRMBAgent(BaseSuccessorAgent):
     """
     SR-MB (Algorithm 2 in Russek et al. 2017).
 
@@ -111,7 +111,7 @@ class SRMBAgent(BaseSRAgent):
                 episode_transitions.append(timed_t)
                 self._step_update(timed_t)
 
-                time_spent = next_dwell_time(
+                time_spent = next_time_spent(
                     state,
                     timed_t.next_state,
                     time_spent,

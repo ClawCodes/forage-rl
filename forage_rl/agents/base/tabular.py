@@ -9,7 +9,7 @@ from forage_rl.environments import Maze
 from .core import BaseAgent
 
 
-class TabularAgentBase(BaseAgent):
+class BaseTabularAgent(BaseAgent):
     """Base class for agents that expose a tabular Q-policy."""
 
     def __init__(

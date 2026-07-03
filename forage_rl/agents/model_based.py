@@ -6,12 +6,12 @@ from forage_rl.config import DefaultParams
 from forage_rl.environments import Maze
 from forage_rl.types import RunDataset, TimedTransition, Trajectory
 
-from .base import TabularAgentBase
-from .base.time import ensure_dwell_time_compatible, next_dwell_time
+from .base import BaseTabularAgent
+from .base.dwell_time import next_time_spent
 from .q_table import QTable
 
 
-class MBRL(TabularAgentBase):
+class MBRL(BaseTabularAgent):
     """
     Model-based RL using value iteration with known dynamics and learned rewards.
 
@@ -29,7 +29,6 @@ class MBRL(TabularAgentBase):
         beta: float = DefaultParams.BETA,
         seed: int | None = None,
     ):
-        ensure_dwell_time_compatible(maze, consumer=type(self).__name__)
         super().__init__(maze, q_table=QTable(maze, timed=True), beta=beta, seed=seed)
         self.num_episodes = num_episodes
         self.gamma = gamma
@@ -143,7 +142,7 @@ class MBRL(TabularAgentBase):
                 self.r_table.update(state, action, delta, time_spent)
 
                 next_state = timed_transition.next_state
-                time_spent = next_dwell_time(
+                time_spent = next_time_spent(
                     state,
                     next_state,
                     time_spent,

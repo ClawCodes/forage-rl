@@ -1,6 +1,9 @@
-from forage_rl.environments.specs import MazeSpec
-from forage_rl.config import MAZE_SPECS_DIR
 import tomllib
+
+import pytest
+
+from forage_rl.config import MAZE_SPECS_DIR
+from forage_rl.environments.specs import MazeSpec
 
 
 class TestSpecs:
@@ -69,3 +72,24 @@ class TestSpecs:
         result = MazeSpec._expand_compact_format(raw_data)  # type: ignore
 
         assert result["maze"]["observation_labels"] == ["Upper Patch", "Lower Patch"]
+
+    def test_compact_transition_rows_must_be_state_probability_pairs(self):
+        raw_data = {
+            "maze": {
+                "name": "invalid-transition-test",
+                "horizon": 5,
+                "initial_state": 0,
+                "action_labels": ["stay"],
+            },
+            "states": {
+                "0": {
+                    "label": "Patch",
+                    "decay": 0.1,
+                    "observation_group": 0,
+                    "transitions": {"stay": [[0, 1.0, 2]]},
+                }
+            },
+        }
+
+        with pytest.raises(ValueError, match="Transition outcome must be"):
+            MazeSpec.model_validate(raw_data)

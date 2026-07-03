@@ -7,12 +7,12 @@ from collections import deque
 import numpy as np
 
 from forage_rl.types import RunDataset, TimedTransition, Trajectory
-from forage_rl.agents.base import NeuralAgentBase
-from forage_rl.agents.base.time import next_dwell_time
+from forage_rl.agents.base import BaseNeuralAgent
+from forage_rl.agents.base.dwell_time import next_time_spent
 from forage_rl.utils.validation import require_non_negative_int
 
 
-class DQNAgent(NeuralAgentBase):
+class DQNAgent(BaseNeuralAgent):
     """DQN with replay, target networks, and Boltzmann action selection."""
 
     agent_name = "dqn"
@@ -183,7 +183,7 @@ class DQNAgent(NeuralAgentBase):
             )
             log_likelihoods.append(float(np.log(action_probs[transition.action])))
 
-            next_time_spent = next_dwell_time(
+            updated_time_spent = next_time_spent(
                 transition.state,
                 transition.next_state,
                 time_spent,
@@ -197,7 +197,7 @@ class DQNAgent(NeuralAgentBase):
                 transition.action,
                 transition.reward,
                 transition.next_state,
-                next_time_spent,
+                updated_time_spent,
                 step_index == len(trajectory.transitions) - 1,
             )
             self.training_steps += 1
@@ -232,7 +232,7 @@ class DQNAgent(NeuralAgentBase):
                 )
                 episode_transitions.append(timed_transition)
 
-                next_time_spent = next_dwell_time(
+                updated_time_spent = next_time_spent(
                     state,
                     timed_transition.next_state,
                     time_spent,
@@ -246,7 +246,7 @@ class DQNAgent(NeuralAgentBase):
                     timed_transition.action,
                     timed_transition.reward,
                     timed_transition.next_state,
-                    next_time_spent,
+                    updated_time_spent,
                     done,
                 )
                 self.training_steps += 1
@@ -254,7 +254,7 @@ class DQNAgent(NeuralAgentBase):
                 self.maybe_sync_target_network()
 
                 state = timed_transition.next_state
-                time_spent = next_time_spent
+                time_spent = updated_time_spent
                 context = self.next_context(
                     timed_transition.action,
                     timed_transition.reward,

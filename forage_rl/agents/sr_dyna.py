@@ -3,13 +3,13 @@
 import numpy as np
 
 from forage_rl.types import RunDataset, TimedTransition, Trajectory
-from forage_rl.agents.base import BaseSRAgent
-from forage_rl.agents.base.time import next_dwell_time
+from forage_rl.agents.base import BaseSuccessorAgent
+from forage_rl.agents.base.dwell_time import next_time_spent
 from forage_rl.config import DefaultParams
 from forage_rl.environments import Maze
 
 
-class SRDynaAgent(BaseSRAgent):
+class SRDynaAgent(BaseSuccessorAgent):
     """
     SR-Dyna (Algorithm 3 in Russek et al. 2017).
 
@@ -147,7 +147,7 @@ class SRDynaAgent(BaseSRAgent):
                 self._sync_q_cache(state)
 
                 prev_sa_flat = sa_flat
-                time_spent = next_dwell_time(
+                time_spent = next_time_spent(
                     state,
                     timed_t.next_state,
                     time_spent,

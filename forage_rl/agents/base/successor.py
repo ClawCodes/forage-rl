@@ -6,11 +6,10 @@ from forage_rl.agents.q_table import QTable
 from forage_rl.config import DefaultParams
 from forage_rl.environments import Maze
 
-from .tabular import TabularAgentBase
-from .time import ensure_dwell_time_compatible
+from .tabular import BaseTabularAgent
 
 
-class BaseSRAgent(TabularAgentBase):
+class BaseSuccessorAgent(BaseTabularAgent):
     """
     Base class for Successor Representation agents.
 
@@ -37,7 +36,6 @@ class BaseSRAgent(TabularAgentBase):
         beta: float = DefaultParams.BETA,
         seed: int | None = None,
     ):
-        ensure_dwell_time_compatible(maze, consumer=type(self).__name__)
         super().__init__(maze, q_table=QTable(maze, timed=True), beta=beta, seed=seed)
 
         n = maze.observation_space.n  # type: ignore

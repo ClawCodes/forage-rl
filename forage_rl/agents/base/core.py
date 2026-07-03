@@ -11,7 +11,13 @@ from forage_rl.types import RunDataset, Trajectory
 
 
 class BaseAgent(ABC):
-    """Base class for reinforcement learning agents."""
+    """Common contract for all reinforcement-learning agents.
+
+    The base class stores the environment, the Boltzmann inverse temperature
+    used by shared action-selection helpers, and a seeded NumPy RNG. Agents must
+    implement ``train`` to produce a run dataset from the current maze
+    and ``simulate`` to score one trajectory under the agent's learning rule.
+    """
 
     def __init__(
         self,

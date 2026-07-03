@@ -1,14 +1,14 @@
 """Base classes shared by agent implementations."""
 
 from .core import BaseAgent
-from .neural import NeuralAgentBase, NeuralContext
-from .successor import BaseSRAgent
-from .tabular import TabularAgentBase
+from .neural import BaseNeuralAgent, NeuralContext
+from .successor import BaseSuccessorAgent
+from .tabular import BaseTabularAgent
 
 __all__ = [
     "BaseAgent",
-    "BaseSRAgent",
-    "NeuralAgentBase",
+    "BaseNeuralAgent",
+    "BaseSuccessorAgent",
+    "BaseTabularAgent",
     "NeuralContext",
-    "TabularAgentBase",
 ]

@@ -3,9 +3,10 @@
 from __future__ import annotations
 
 from abc import abstractmethod
+from collections.abc import Mapping
 import json
 from pathlib import Path
-from typing import Any, TypedDict
+from typing import Any, Final, TypedDict
 
 import numpy as np
 
@@ -20,13 +21,39 @@ from forage_rl.config import DefaultParams
 from forage_rl.environments import Maze
 from forage_rl.utils.torch_support import require_torch
 from forage_rl.utils.validation import (
+    require_float_range,
     require_non_negative_int,
     require_positive_float,
     require_positive_int,
 )
 
 from .core import BaseAgent
-from .time import ensure_dwell_time_compatible
+
+
+NEURAL_INIT_MODES: Final[tuple[str, ...]] = ("fresh", "pretrained")
+_CHECKPOINT_REQUIRED_KEYS: Final[tuple[str, ...]] = (
+    "model_state_dict",
+    "target_model_state_dict",
+    "optimizer_state_dict",
+    "feature_schema_version",
+    "feature_dim",
+    "feature_components",
+    "context_mode",
+)
+_CHECKPOINT_STATE_DICT_KEYS: Final[tuple[str, ...]] = (
+    "model_state_dict",
+    "target_model_state_dict",
+    "optimizer_state_dict",
+)
+
+
+def validate_neural_init_mode(init_mode: str) -> str:
+    """Return a supported neural initialization mode or raise ValueError."""
+    if init_mode not in NEURAL_INIT_MODES:
+        raise ValueError(
+            f"init_mode must be one of {NEURAL_INIT_MODES}, got {init_mode!r}."
+        )
+    return init_mode
 
 
 class NeuralContext(TypedDict):
@@ -34,8 +61,15 @@ class NeuralContext(TypedDict):
     prev_reward: float
 
 
-class NeuralAgentBase(BaseAgent):
-    """Shared PyTorch-backed logic for neural agents."""
+class BaseNeuralAgent(BaseAgent):
+    """Shared PyTorch-backed Q-learning infrastructure.
+
+    Subclasses provide the network architecture through ``_build_model`` and
+    the model-specific forward pass through ``_predict_q_values``. This base
+    class owns the common neural-agent contract: feature-schema construction,
+    CPU-only Torch setup, online/target network initialization, Boltzmann action
+    masking, gradient clipping, and checkpoint compatibility checks.
+    """
 
     agent_name: str
 
@@ -52,28 +86,57 @@ class NeuralAgentBase(BaseAgent):
         target_update_interval: int = DefaultParams.TARGET_UPDATE_INTERVAL,
         gradient_clip: float = DefaultParams.GRADIENT_CLIP,
         init_mode: str = "fresh",
-        checkpoint_path_override: Path | str | None = None,
         checkpoint_path: Path | str | None = None,
         context_mode: NeuralContextMode = DEFAULT_NEURAL_CONTEXT_MODE,
         seed: int | None = None,
     ):
+        """Initialize shared state for DQN-style agents.
+
+        Training parameters:
+            ``num_episodes`` controls how many episodes ``train`` should run,
+            ``gamma`` is the TD discount, ``learning_rate`` configures Adam,
+            ``batch_size`` and ``replay_capacity`` configure replay, and
+            ``target_update_interval`` controls target-network sync cadence.
+
+        Stabilization parameters:
+            ``gradient_clip`` is the maximum gradient norm applied after each
+            backward pass. ``beta`` is inherited from ``BaseAgent`` and controls
+            Boltzmann action-selection sharpness.
+
+        Checkpoint parameters:
+            ``init_mode="fresh"`` starts from newly initialized networks.
+            ``init_mode="pretrained"`` loads either the canonical checkpoint for
+            the maze/agent/context or the explicit ``checkpoint_path``.
+
+        Input-schema parameters:
+            ``context_mode`` selects which non-observation features are appended
+            to the one-hot state input. ``seed`` seeds both the NumPy policy RNG
+            in ``BaseAgent`` and Torch weight initialization.
+        """
         super().__init__(maze, beta=beta, seed=seed)
-        ensure_dwell_time_compatible(maze, consumer=type(self).__name__)
         resolved_learning_rate = float(learning_rate)
         require_non_negative_int("num_episodes", num_episodes)
+        require_float_range(
+            "gamma",
+            gamma,
+            minimum=0.0,
+            maximum=1.0,
+            include_minimum=False,
+        )
+        resolved_gamma = float(gamma)
         require_positive_float("learning_rate", resolved_learning_rate)
         require_positive_int("batch_size", batch_size)
         require_positive_int("replay_capacity", replay_capacity)
         require_positive_int("target_update_interval", target_update_interval)
         require_positive_float("gradient_clip", gradient_clip)
         self.num_episodes = num_episodes
-        self.gamma = gamma
+        self.gamma = resolved_gamma
         self.learning_rate = resolved_learning_rate
         self.batch_size = batch_size
         self.replay_capacity = replay_capacity
         self.target_update_interval = target_update_interval
         self.gradient_clip = gradient_clip
-        self.init_mode = init_mode
+        self.init_mode = validate_neural_init_mode(init_mode)
         self.context_mode = validate_context_mode(context_mode)
         self.device = "cpu"
         self.obs_dim = int(getattr(maze.observation_space, "n"))
@@ -110,18 +173,8 @@ class NeuralAgentBase(BaseAgent):
         )
         self.sync_target_network()
 
-        effective_path = checkpoint_path_override or checkpoint_path
         if self.init_mode == "pretrained":
-            resolved_path = (
-                self._default_checkpoint_path()
-                if effective_path is None
-                else Path(effective_path)
-            )
-            self._validate_checkpoint_horizon_metadata(
-                resolved_path,
-                requires_metadata=effective_path is None,
-            )
-            self.load_checkpoint(resolved_path)
+            self.load_pretrained_checkpoint(checkpoint_path)
 
     @abstractmethod
     def _build_model(self) -> Any:
@@ -141,6 +194,11 @@ class NeuralAgentBase(BaseAgent):
             horizon=self.maze.horizon,
         )
 
+    def load_pretrained_checkpoint(self, path: Path | str | None = None) -> None:
+        """Load an explicit checkpoint or the canonical checkpoint for this agent."""
+        resolved_path = self._default_checkpoint_path() if path is None else Path(path)
+        self.load_checkpoint(resolved_path, requires_metadata=path is None)
+
     def _validate_checkpoint_horizon_metadata(
         self,
         path: Path,
@@ -157,14 +215,29 @@ class NeuralAgentBase(BaseAgent):
                 )
             return
 
-        metadata = json.loads(metadata_path.read_text(encoding="utf-8"))
+        try:
+            metadata = json.loads(metadata_path.read_text(encoding="utf-8"))
+        except json.JSONDecodeError as exc:
+            raise ValueError(
+                f"Checkpoint metadata at {metadata_path} is not valid JSON."
+            ) from exc
+        if not isinstance(metadata, Mapping):
+            raise ValueError(
+                f"Checkpoint metadata at {metadata_path} must contain a mapping."
+            )
         if "horizon" not in metadata:
             raise ValueError(
                 f"Checkpoint metadata at {metadata_path} is missing horizon and must be "
                 "regenerated."
             )
 
-        checkpoint_horizon = int(metadata["horizon"])
+        try:
+            checkpoint_horizon = int(metadata["horizon"])
+        except (TypeError, ValueError) as exc:
+            raise ValueError(
+                f"Checkpoint metadata at {metadata_path} has invalid horizon "
+                f"{metadata['horizon']!r}."
+            ) from exc
         if checkpoint_horizon != self.maze.horizon:
             raise ValueError(
                 f"Checkpoint metadata at {metadata_path} uses horizon={checkpoint_horizon}, "
@@ -299,43 +372,149 @@ class NeuralAgentBase(BaseAgent):
         action = int(self.rng.choice(len(action_probs), p=action_probs))
         return action, float(np.log(action_probs[action]))
 
-    def load_checkpoint(self, path: Path) -> None:
-        """Load a pretrained checkpoint into the online and target networks."""
-        checkpoint = self.torch.load(
-            path,
-            map_location=self.torch_device,
-            weights_only=False,
-        )
-        schema_version = checkpoint.get("feature_schema_version")
-        feature_dim = checkpoint.get("feature_dim")
-        feature_components = checkpoint.get("feature_components")
-        checkpoint_context_mode = validate_context_mode(
-            checkpoint.get("context_mode", DEFAULT_NEURAL_CONTEXT_MODE)
-        )
-        if schema_version is None:
+    def _require_checkpoint_file(self, path: Path | str) -> Path:
+        checkpoint_path = Path(path)
+        if not checkpoint_path.exists():
+            raise FileNotFoundError(f"Checkpoint file does not exist: {checkpoint_path}")
+        if not checkpoint_path.is_file():
             raise ValueError(
-                f"Legacy checkpoint at {path} is incompatible with the current neural "
-                "feature schema. Retrain pretrained neural checkpoints with "
-                "`python -m forage_rl.experiments.train_pretrained_agents`."
+                f"Checkpoint path must point to a file, got {checkpoint_path}."
             )
+        return checkpoint_path
+
+    def _load_checkpoint_payload(
+        self,
+        checkpoint_path: Path,
+    ) -> Mapping[str, Any]:
+        try:
+            checkpoint = self.torch.load(
+                checkpoint_path,
+                map_location=self.torch_device,
+                weights_only=False,
+            )
+        except Exception as exc:
+            raise ValueError(f"Could not load checkpoint at {checkpoint_path}.") from exc
+
+        if not isinstance(checkpoint, Mapping):
+            raise ValueError(
+                f"Checkpoint at {checkpoint_path} must contain a mapping, "
+                f"got {type(checkpoint).__name__}."
+            )
+
+        return checkpoint
+
+    def _validate_checkpoint_required_keys(
+        self,
+        checkpoint_path: Path,
+        checkpoint: Mapping[str, Any],
+    ) -> None:
+        missing_keys = [
+            key for key in _CHECKPOINT_REQUIRED_KEYS if key not in checkpoint
+        ]
+        if missing_keys:
+            missing = ", ".join(missing_keys)
+            raise ValueError(
+                f"Checkpoint at {checkpoint_path} is missing required key(s): {missing}."
+            )
+
+    def _validate_checkpoint_state_dicts(
+        self,
+        checkpoint_path: Path,
+        checkpoint: Mapping[str, Any],
+    ) -> None:
+        for key in _CHECKPOINT_STATE_DICT_KEYS:
+            if not isinstance(checkpoint[key], Mapping):
+                raise ValueError(
+                    f"Checkpoint at {checkpoint_path} has invalid {key}; "
+                    "expected a state-dict mapping."
+                )
+
+    def _checkpoint_schema_values(
+        self,
+        checkpoint_path: Path,
+        checkpoint: Mapping[str, Any],
+    ) -> tuple[int, int, list[Any], NeuralContextMode]:
+        try:
+            schema_version = int(checkpoint["feature_schema_version"])
+            feature_dim = int(checkpoint["feature_dim"])
+        except (TypeError, ValueError) as exc:
+            raise ValueError(
+                f"Checkpoint at {checkpoint_path} has invalid feature schema metadata."
+            ) from exc
+
+        try:
+            checkpoint_context_mode = validate_context_mode(checkpoint["context_mode"])
+        except ValueError as exc:
+            raise ValueError(
+                f"Checkpoint at {checkpoint_path} has invalid context_mode "
+                f"{checkpoint['context_mode']!r}."
+            ) from exc
+
+        try:
+            feature_components = list(checkpoint["feature_components"])
+        except TypeError as exc:
+            raise ValueError(
+                f"Checkpoint at {checkpoint_path} has invalid feature_components."
+            ) from exc
+        return schema_version, feature_dim, feature_components, checkpoint_context_mode
+
+    def _validate_checkpoint_schema(
+        self,
+        checkpoint_path: Path,
+        checkpoint: Mapping[str, Any],
+    ) -> None:
+        (
+            schema_version,
+            feature_dim,
+            feature_components,
+            checkpoint_context_mode,
+        ) = self._checkpoint_schema_values(checkpoint_path, checkpoint)
+
         if (
-            int(schema_version) != self.feature_schema_version
-            or int(feature_dim) != self.feature_dim
+            schema_version != self.feature_schema_version
+            or feature_dim != self.feature_dim
             or list(feature_components) != list(self.feature_schema_components)
             or checkpoint_context_mode != self.context_mode
         ):
             raise ValueError(
-                f"Checkpoint at {path} uses neural feature schema "
+                f"Checkpoint at {checkpoint_path} uses neural feature schema "
                 f"(version={schema_version}, feature_dim={feature_dim}, "
                 f"components={feature_components}, context_mode={checkpoint_context_mode}) "
                 f"but this agent expects "
                 f"{self.feature_schema_metadata()}. Retrain pretrained neural "
                 "checkpoints with the current code."
             )
+
+    def _validate_checkpoint_payload(
+        self,
+        checkpoint_path: Path,
+        checkpoint: Mapping[str, Any],
+    ) -> None:
+        self._validate_checkpoint_required_keys(checkpoint_path, checkpoint)
+        self._validate_checkpoint_state_dicts(checkpoint_path, checkpoint)
+        self._validate_checkpoint_schema(checkpoint_path, checkpoint)
+
+    def _load_checkpoint_state(self, checkpoint: Mapping[str, Any]) -> None:
         self.q_network.load_state_dict(checkpoint["model_state_dict"])
         self.target_network.load_state_dict(checkpoint["target_model_state_dict"])
         self.optimizer.load_state_dict(checkpoint["optimizer_state_dict"])
         self.training_steps = int(checkpoint.get("training_steps", 0))
+
+    def load_checkpoint(
+        self,
+        path: Path | str,
+        *,
+        requires_metadata: bool = False,
+    ) -> None:
+        """Load a checkpoint into the online and target networks."""
+        checkpoint_path = self._require_checkpoint_file(path)
+        self._validate_checkpoint_horizon_metadata(
+            checkpoint_path,
+            requires_metadata=requires_metadata,
+        )
+        checkpoint = self._load_checkpoint_payload(checkpoint_path)
+        self._validate_checkpoint_payload(checkpoint_path, checkpoint)
+        self._load_checkpoint_state(checkpoint)
 
     def save_checkpoint(self, path: Path) -> None:
         """Persist online-network training state for warm-started evaluators."""

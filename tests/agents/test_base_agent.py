@@ -3,17 +3,9 @@ from typing import cast
 import numpy as np
 import pytest
 
-from forage_rl.agents.base import BaseAgent, TabularAgentBase
-from forage_rl.agents.base.time import next_dwell_time
+from forage_rl.agents.base import BaseAgent, BaseTabularAgent
 from forage_rl.agents.q_table import QTable
-from forage_rl.agents.sr_td import SRTDAgent
 from forage_rl.environments import Maze
-from forage_rl.environments.specs import (
-    MazeMeta,
-    MazeSpec,
-    StateSpec,
-    TransitionDurationSpec,
-)
 
 
 class _ConcreteAgent(BaseAgent):
@@ -32,7 +24,7 @@ class _PolicyTable:
         return self._policy
 
 
-class _TabularConcreteAgent(TabularAgentBase):
+class _TabularConcreteAgent(BaseTabularAgent):
     def __init__(self, maze: Maze, policy):
         super().__init__(maze, q_table=cast(QTable, _PolicyTable(policy)))
 
@@ -45,36 +37,6 @@ class _TabularConcreteAgent(TabularAgentBase):
 
 def _agent(*, beta: float = 1.0) -> _ConcreteAgent:
     return _ConcreteAgent(Maze.from_spec("simple", seed=0), beta=beta, seed=0)
-
-
-def _duration_maze() -> Maze:
-    return Maze(
-        MazeSpec(
-            maze=MazeMeta(
-                name="duration-test",
-                horizon=5,
-                action_labels=["stay"],
-                observation_labels=["Patch"],
-            ),
-            states=[
-                StateSpec(
-                    id=0,
-                    label="Patch",
-                    decay=0.1,
-                    observation_group=0,
-                )
-            ],
-            transitions=[
-                TransitionDurationSpec(
-                    state=0,
-                    action=0,
-                    next_state=0,
-                    prob=1.0,
-                    duration=2,
-                )
-            ],
-        )
-    )
 
 
 @pytest.mark.parametrize("beta", [np.nan, np.inf, -np.inf])
@@ -112,14 +74,6 @@ def test_choose_action_boltzmann_accepts_array_like_values():
     assert action in {0, 1}
 
 
-def test_next_dwell_time_clamps_same_state_count_to_horizon():
-    assert next_dwell_time(0, 0, 4, horizon=5) == 4
-
-
-def test_next_dwell_time_resets_after_state_change():
-    assert next_dwell_time(0, 1, 4, horizon=5) == 0
-
-
 def test_tabular_print_policy_uses_action_labels_and_policy_shape(capsys):
     maze = Maze.from_spec("simple", seed=0)
     agent = _TabularConcreteAgent(maze, policy=[1])
@@ -143,8 +97,3 @@ def test_tabular_print_policy_limits_timed_policy_display(capsys):
     assert "  Time 0: stay" in output
     assert "  Time 1: leave" in output
     assert "  Time 2:" not in output
-
-
-def test_sr_agents_reject_transition_duration_mazes():
-    with pytest.raises(ValueError, match="SRTDAgent does not support"):
-        SRTDAgent(_duration_maze())

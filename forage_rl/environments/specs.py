@@ -1,7 +1,7 @@
 """Schema models for TOML-defined maze variants."""
 
 from collections import defaultdict
-from typing import Any, Dict, List, Tuple, Union, Sequence, Optional
+from typing import Any, Dict, List, Tuple, Sequence, Optional
 
 import numpy as np
 from pydantic import BaseModel, ConfigDict, Field, model_validator
@@ -54,8 +54,8 @@ class StateSpec(BaseModel):
         return self
 
 
-class TransitionStepSpec(BaseModel):
-    """Transition row without explicit time duration."""
+class TransitionSpec(BaseModel):
+    """Single transition row."""
 
     model_config = ConfigDict(extra="forbid")
 
@@ -63,21 +63,6 @@ class TransitionStepSpec(BaseModel):
     action: int
     next_state: int
     prob: float
-
-
-class TransitionDurationSpec(BaseModel):
-    """Transition row with explicit time duration."""
-
-    model_config = ConfigDict(extra="forbid")
-
-    state: int
-    action: int
-    next_state: int
-    prob: float
-    duration: int
-
-
-TransitionSpec = Union[TransitionStepSpec, TransitionDurationSpec]
 
 
 class PerturbationSpec(BaseModel):
@@ -108,13 +93,6 @@ class MazeSpec(BaseModel):
     def num_actions(self) -> int:
         """Return number of actions implied by `maze.action_labels`."""
         return len(self.maze.action_labels)
-
-    @property
-    def uses_transition_durations(self) -> bool:
-        """Return whether transition rows include explicit durations."""
-        if not self.transitions:
-            return False
-        return isinstance(self.transitions[0], TransitionDurationSpec)
 
     def _sorted_states(self):
         return sorted(self.states, key=lambda s: s.id)
@@ -192,32 +170,20 @@ class MazeSpec(BaseModel):
                         f"valid actions: {list(action_index)}"
                     )
                 for outcome in outcomes:
-                    if len(outcome) == 2:
-                        next_state, prob = outcome
-                        flat_transitions.append(
-                            {
-                                "state": state_id,
-                                "action": action_idx,
-                                "next_state": next_state,
-                                "prob": prob,
-                            }
-                        )
-                    elif len(outcome) == 3:
-                        next_state, prob, duration = outcome
-                        flat_transitions.append(
-                            {
-                                "state": state_id,
-                                "action": action_idx,
-                                "next_state": next_state,
-                                "prob": prob,
-                                "duration": duration,
-                            }
-                        )
-                    else:
+                    if len(outcome) != 2:
                         raise ValueError(
-                            f"Transition outcome must be [next_state, prob] or "
-                            f"[next_state, prob, duration], got {outcome}"
+                            "Transition outcome must be [next_state, prob], "
+                            f"got {outcome}"
                         )
+                    next_state, prob = outcome
+                    flat_transitions.append(
+                        {
+                            "state": state_id,
+                            "action": action_idx,
+                            "next_state": next_state,
+                            "prob": prob,
+                        }
+                    )
 
         return flat_states, flat_transitions
 
@@ -240,11 +206,16 @@ class MazeSpec(BaseModel):
             return data
 
         action_labels = MazeSpec._get_action_labels(data)
-        data["states"], data["transitions"] = MazeSpec._expand_states_transitions(action_labels, states_raw)
+        data["states"], data["transitions"] = MazeSpec._expand_states_transitions(
+            action_labels, states_raw
+        )
 
         if "perturbation" in data and "states" in data["perturbation"]:
-            data["perturbation"]["states"], data["perturbation"]["transitions"] = \
-                MazeSpec._expand_states_transitions(action_labels, data["perturbation"]["states"])
+            data["perturbation"]["states"], data["perturbation"]["transitions"] = (
+                MazeSpec._expand_states_transitions(
+                    action_labels, data["perturbation"]["states"]
+                )
+            )
 
         return data
 
@@ -276,7 +247,9 @@ class MazeSpec(BaseModel):
         if self.perturbation.transitions is not None:
             for transition in self.perturbation.transitions:
                 if transition.state not in perturbed_transitions:
-                    perturbed_transitions[transition.state] = [None for _ in range(self.num_actions)]
+                    perturbed_transitions[transition.state] = [
+                        None for _ in range(self.num_actions)
+                    ]
                 perturbed_transitions[transition.state][transition.action] = transition
 
         # Loop through the current list of transitions.
@@ -291,8 +264,12 @@ class MazeSpec(BaseModel):
         for i in range(len(transitions_copy)):
             transition = transitions_copy[i]
             if transition["state"] in perturbed_transitions:
-                perturbed_transition = perturbed_transitions[transition["state"]][transition["action"]]
-                transitions_copy[i] = perturbed_transition  # None if action does not exist
+                perturbed_transition = perturbed_transitions[transition["state"]][
+                    transition["action"]
+                ]
+                transitions_copy[i] = (
+                    perturbed_transition  # None if action does not exist
+                )
 
         perturbed_model["transitions"] = [t for t in transitions_copy if t is not None]
 
@@ -303,7 +280,7 @@ class MazeSpec(BaseModel):
 
     @model_validator(mode="after")
     def validate_spec(self) -> "MazeSpec":
-        """Validate structural, index, probability, and duration constraints."""
+        """Validate structural, index, and probability constraints."""
         if not self.states:
             raise ValueError("states must contain at least one entry")
         if not self.transitions:
@@ -348,19 +325,6 @@ class MazeSpec(BaseModel):
         seen_triples = set()
         prob_sums_by_state_action: Dict[Tuple[int, int], float] = defaultdict(float)
 
-        has_duration_rows = [
-            isinstance(transition_row, TransitionDurationSpec)
-            for transition_row in self.transitions
-        ]
-
-        if any(has_duration_rows) and not all(has_duration_rows):
-            raise ValueError(
-                "Mixed transition modes are invalid: either all transition rows "
-                "must include duration or none may include duration."
-            )
-
-        uses_duration_mode = all(has_duration_rows)
-
         for transition_row in self.transitions:
             if transition_row.state < 0 or transition_row.state >= self.num_states:
                 raise ValueError(
@@ -379,12 +343,6 @@ class MazeSpec(BaseModel):
                 )
             if transition_row.prob < 0:
                 raise ValueError("transitions prob must be >= 0")
-            if uses_duration_mode:
-                duration_row = transition_row
-                if not isinstance(duration_row, TransitionDurationSpec):
-                    raise ValueError("Internal transition mode mismatch")
-                if duration_row.duration < 1:
-                    raise ValueError("transitions duration must be >= 1")
 
             triple = (
                 transition_row.state,

@@ -24,7 +24,7 @@ class TestMazeInitialization:
 
         # Assert
         assert maze.maze_spec == expected_spec
-        assert maze.horizon == 100
+        assert maze.horizon == expected_spec.maze.horizon
         assert maze.rng == expected_rng
         assert maze.num_actions == 2
         assert maze.num_actions == 2

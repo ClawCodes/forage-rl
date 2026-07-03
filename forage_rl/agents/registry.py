@@ -19,7 +19,6 @@ _NEURAL_ONLY_KWARGS: Final[frozenset[str]] = frozenset(
         "batch_size",
         "burn_in",
         "checkpoint_path",
-        "checkpoint_path_override",
         "context_mode",
         "gradient_clip",
         "init_mode",

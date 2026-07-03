@@ -98,7 +98,7 @@ artifacts without horizon metadata must be regenerated.
 
 - `forage_rl/agents/`: agent implementations and registry dispatch.
 - `forage_rl/agents/base/`: shared base classes:
-  `BaseAgent`, `TabularAgentBase`, `BaseSRAgent`, and `NeuralAgentBase`.
+  `BaseAgent`, `BaseTabularAgent`, `BaseSuccessorAgent`, and `BaseNeuralAgent`.
 - `forage_rl/agents/context.py`: neural input context modes and feature schema.
 - `forage_rl/agents/identities.py`: policy/evaluator identity objects used in
   artifact names and plots.
@@ -123,11 +123,11 @@ code. Be deliberate when staging them.
 
 Use the existing base classes instead of starting from scratch:
 
-- Use `TabularAgentBase` when the agent owns a `QTable` and exposes a greedy
+- Use `BaseTabularAgent` when the agent owns a `QTable` and exposes a greedy
   tabular policy.
-- Use `BaseSRAgent` for successor-representation agents that share SR reward
+- Use `BaseSuccessorAgent` for successor-representation agents that share SR reward
   and Q-cache behavior.
-- Use `NeuralAgentBase` for PyTorch-backed Q agents. Neural agents are CPU-only
+- Use `BaseNeuralAgent` for PyTorch-backed Q agents. Neural agents are CPU-only
   and keep checkpoints as Torch `.pt` files.
 - Use `BaseAgent` directly only when the agent does not fit the tabular,
   successor-representation, or neural contracts.
@@ -148,9 +148,9 @@ Minimum integration steps:
 observed transition and update the evaluator's internal state as it consumes the
 trajectory.
 
-Dwell-time based agents should use the shared helpers in
-`forage_rl/agents/base/time.py`. Agents that model time spent as consecutive
-same-state decisions should reject explicit transition-duration maze specs.
+Time-aware agents should use the shared `next_time_spent()` helper in
+`forage_rl/agents/base/dwell_time.py` to update the zero-based consecutive
+same-state decision count.
 
 ## Adding Maze Specs
 
@@ -158,9 +158,8 @@ Built-in mazes live under `forage_rl/environments/maze_specs/`. The filename
 without extension becomes the maze name accepted by experiment entry points.
 
 Maze specs are TOML files validated by `MazeSpec`. State ids must be
-contiguous, transition probabilities for each `(state, action)` pair must sum to
-`1.0`, and transition formats with and without duration fields cannot be mixed
-in the same file.
+contiguous, and transition probabilities for each `(state, action)` pair must
+sum to `1.0`.
 
 To load a custom maze spec in Python:
 

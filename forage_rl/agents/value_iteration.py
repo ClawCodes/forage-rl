@@ -25,11 +25,6 @@ class ValueIterationSolver:
                 "ValueIterationSolver does not support MazePOMDP because it requires "
                 "belief-state planning."
             )
-        if maze.maze_spec.uses_transition_durations:
-            raise ValueError(
-                "ValueIterationSolver does not support maze specs with explicit "
-                "transition durations."
-            )
         self.maze = maze
         self.gamma = gamma
         self.threshold = convergence_threshold

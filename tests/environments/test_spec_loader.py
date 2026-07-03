@@ -13,7 +13,7 @@ class TestSpecLoader:
         # Assert
         # Meta info
         assert maze.maze.name == "simple"
-        assert maze.maze.horizon == 100
+        assert maze.maze.horizon == 1000
         assert maze.maze.initial_state == 0
         assert maze.maze.action_labels == ["stay", "leave"]
         assert maze.maze.observation_labels == ["Upper Patch", "Lower Patch"]
@@ -60,7 +60,7 @@ class TestSpecLoader:
         # Assert
         # Meta info
         assert maze.maze.name == "full"
-        assert maze.maze.horizon == 100
+        assert maze.maze.horizon == 1000
         assert maze.maze.initial_state == 0
         assert maze.maze.action_labels == ["stay", "leave"]
         assert maze.maze.observation_labels == ["Upper Patch", "Lower Patch"]
