@@ -10,7 +10,7 @@ import numpy as np
 
 from forage_rl.types import RunDataset, Trajectory
 from forage_rl.agents.registry import Agent
-from forage_rl.agents.identities import EvaluatorMode, EvaluatorIdentity, PolicyIdentity
+from forage_rl.identities import EvaluatorMode, EvaluatorIdentity, PolicyIdentity
 from forage_rl.analysis.patch_timing import (
     aggregate_curves,
     extract_decision_rows,

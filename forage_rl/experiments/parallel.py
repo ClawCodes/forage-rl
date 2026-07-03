@@ -11,7 +11,7 @@ from forage_rl.agents.registry import (
     Agent,
     is_neural_agent as _is_registered_neural_agent,
 )
-from forage_rl.agents.identities import EvaluatorIdentity
+from forage_rl.identities import EvaluatorIdentity
 
 
 TAgentLike = TypeVar("TAgentLike", Agent, EvaluatorIdentity)

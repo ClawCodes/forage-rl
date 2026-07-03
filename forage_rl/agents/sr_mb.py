@@ -2,11 +2,10 @@
 
 import numpy as np
 
-from forage_rl.types import RunDataset, TimedTransition, Trajectory
 from forage_rl.agents.base import BaseSuccessorAgent
-from forage_rl.agents.base.dwell_time import next_time_spent
 from forage_rl.config import DefaultParams
 from forage_rl.environments import Maze
+from forage_rl.types import TimedTransition
 
 
 class SRMBAgent(BaseSuccessorAgent):
@@ -39,7 +38,7 @@ class SRMBAgent(BaseSuccessorAgent):
         super().__init__(maze, num_episodes, gamma, alpha_sr, alpha_w, beta, seed)
         self.alpha_pi = alpha_pi
 
-        n = maze.observation_space.n  # type: ignore
+        n = maze.observation_dim
         n_a = maze.num_actions
 
         # π[s, a_global]: policy distribution, initialized uniform over valid actions
@@ -55,7 +54,7 @@ class SRMBAgent(BaseSuccessorAgent):
 
     def _rebuild_T_pi(self) -> None:
         """Recompute T_pi(s,s') = Σ_a π(a|s)·P(s'|s,a) for all states."""
-        n = self.maze.observation_space.n  # type: ignore
+        n = self.maze.observation_dim
         T = np.zeros((n, n))
         for s in range(n):
             for a in self.q_table.valid_actions(s):
@@ -65,7 +64,7 @@ class SRMBAgent(BaseSuccessorAgent):
 
     def _recompute_M(self) -> None:
         """M = (I − γ·T_pi)^{-1} via linear solve for numerical stability (Eq 12)."""
-        n = self.maze.observation_space.n  # type: ignore
+        n = self.maze.observation_dim
         self.M = np.linalg.solve(np.eye(n) - self.gamma * self.T_pi, np.eye(n))
 
     def update_pi(self, state: int, action: int) -> None:
@@ -80,7 +79,7 @@ class SRMBAgent(BaseSuccessorAgent):
         if total > 0:
             self.pi[state, valid] /= total
 
-    def _step_update(self, t: TimedTransition) -> None:
+    def _apply_update(self, t: TimedTransition) -> None:
         """Apply all updates for a single observed transition."""
         self.update_r(t.state, t.action, t.reward, t.time_spent)
         self.update_pi(t.state, t.action)
@@ -88,58 +87,3 @@ class SRMBAgent(BaseSuccessorAgent):
         self._recompute_M()
         self.update_w(t.state, t.reward)
         self.update_q_cache()
-
-    def train(self, verbose: bool = True) -> RunDataset:
-        """Train the agent and return one trajectory per episode."""
-        trajectories: list[Trajectory[TimedTransition]] = []
-
-        for episode in range(self.num_episodes):
-            state, _ = self.maze.reset()
-            time_spent = 0
-            done = False
-
-            episode_transitions: list[TimedTransition] = []
-
-            while not done:
-                local_idx = self.choose_action_boltzmann(
-                    self.q_table.action_values(state, time_spent)
-                )
-                action = self.q_table.local_to_global(state, local_idx)
-                transition, done = self.maze.step_transition(action)
-
-                timed_t = TimedTransition.from_transition_time(transition, time_spent)
-                episode_transitions.append(timed_t)
-                self._step_update(timed_t)
-
-                time_spent = next_time_spent(
-                    state,
-                    timed_t.next_state,
-                    time_spent,
-                    horizon=self.maze.horizon,
-                )
-                state = timed_t.next_state
-
-            trajectories.append(Trajectory(transitions=episode_transitions))
-
-            if verbose and episode % 50 == 0:
-                print(f"Episode {episode}")
-
-        if verbose:
-            print("Training completed.")
-            self.print_policy()
-
-        return RunDataset(trajectories=trajectories)
-
-    def simulate(self, trajectory: Trajectory) -> list[float]:
-        """Return per-transition log-likelihoods and update internal state."""
-        log_likelihoods = []
-
-        for t in trajectory.transitions:
-            action_probs = self.boltzmann_action_probs(
-                self.q_table.action_values(t.state, t.time_spent)
-            )
-            local_idx = self.q_table.global_to_local(t.state, t.action)
-            log_likelihoods.append(np.log(action_probs[local_idx]))
-            self._step_update(t)
-
-        return log_likelihoods

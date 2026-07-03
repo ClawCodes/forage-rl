@@ -18,7 +18,7 @@ from forage_rl.agents.context import (
 from forage_rl.agents.registry import (
     Agent,
 )
-from forage_rl.agents.identities import EvaluatorMode, EvaluatorIdentity
+from forage_rl.identities import EvaluatorMode, EvaluatorIdentity
 from forage_rl.config import DefaultParams
 from forage_rl.config import ensure_output_directories
 from forage_rl.environments import (
@@ -155,7 +155,7 @@ def evaluate_run_dataset(
         evaluator: [] for evaluator in evaluator_agents
     }
 
-    for trajectory in run_dataset:
+    for trajectory in run_dataset.iter_trajectories():
         for evaluator, agent in evaluator_agents.items():
             results[evaluator].append(np.array(agent.simulate(trajectory)))
 

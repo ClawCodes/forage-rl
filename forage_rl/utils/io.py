@@ -11,7 +11,7 @@ from forage_rl.agents.registry import (
     Agent,
     is_neural_agent,
 )
-from forage_rl.agents.identities import EvaluatorIdentity, resolve_agent_context_mode
+from forage_rl.identities import EvaluatorIdentity, resolve_agent_context_mode
 from forage_rl.config import (
     CHECKPOINTS_DIR,
     LOGPROBS_DIR,
@@ -175,7 +175,7 @@ def save_run_dataset(
         "maze_name": maze_name,
         "observable": observable,
         "horizon": resolved_horizon,
-        "num_episodes": run_dataset.num_episodes(),
+        "num_episodes": len(run_dataset),
         "num_transitions": run_dataset.num_transitions(),
     }
     if is_neural_agent(agent):

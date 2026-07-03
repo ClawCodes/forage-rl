@@ -23,6 +23,8 @@ class _StubMaze:
 
     def __init__(self):
         self.observation_space = Discrete(2)
+        self.observation_dim = 2
+        self.observable = True
         self.num_actions = 2
         self.horizon = 4
         self._transitions_by_state_action = {

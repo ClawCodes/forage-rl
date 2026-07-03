@@ -6,10 +6,11 @@ from forage_rl.agents.q_table import QTable
 from forage_rl.config import DefaultParams
 from forage_rl.environments import Maze
 
-from .tabular import BaseTabularAgent
+from .reward import update_running_average
+from .timed import BaseTimedTabularAgent
 
 
-class BaseSuccessorAgent(BaseTabularAgent):
+class BaseSuccessorAgent(BaseTimedTabularAgent):
     """
     Base class for Successor Representation agents.
 
@@ -38,7 +39,7 @@ class BaseSuccessorAgent(BaseTabularAgent):
     ):
         super().__init__(maze, q_table=QTable(maze, timed=True), beta=beta, seed=seed)
 
-        n = maze.observation_space.n  # type: ignore
+        n = maze.observation_dim
         self.M = np.eye(n)  # (n, n) successor matrix
         self.w = np.zeros(n)  # (n,) reward weights
         self.r_table = QTable(maze, timed=True)  # running-average immediate rewards
@@ -62,7 +63,7 @@ class BaseSuccessorAgent(BaseTabularAgent):
     def update_q_cache(self) -> None:
         """Recompute Q(s,a,t) = r(s,a,t) + γ·Σ P(s'|s,a)·V[s'] and store in q_table."""
         V = self.compute_v()
-        for s in range(self.maze.observation_space.n):  # type: ignore
+        for s in range(self.maze.observation_dim):
             for t in range(self.maze.horizon):
                 for a in self.q_table.valid_actions(s):
                     r_sa = self.r_table.get(s, a, t)
@@ -70,11 +71,10 @@ class BaseSuccessorAgent(BaseTabularAgent):
                     self.q_table.set(s, a, r_sa + self.gamma * ev, t)
 
     def update_r(self, state: int, action: int, reward: float, time_spent: int) -> None:
-        """Incremental running-average reward update (same pattern as MBRL)."""
-        self.count.update(state, action, 1.0, time_spent)
-        n = self.count.get(state, action, time_spent)
-        delta = (reward - self.r_table.get(state, action, time_spent)) / n
-        self.r_table.update(state, action, delta, time_spent)
+        """Incremental running-average reward update."""
+        update_running_average(
+            self.r_table, self.count, state, action, reward, time_spent
+        )
 
     def update_w(self, state: int, reward: float) -> None:
         """Track immediate reward at state as exponential moving average.

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from abc import abstractmethod
+from collections import deque
 from collections.abc import Mapping
 import json
 from pathlib import Path
@@ -19,6 +20,7 @@ from forage_rl.agents.context import (
 )
 from forage_rl.config import DefaultParams
 from forage_rl.environments import Maze
+from forage_rl.types import RunDataset, TimedTransition, Trajectory
 from forage_rl.utils.torch_support import require_torch
 from forage_rl.utils.validation import (
     require_float_range,
@@ -28,6 +30,7 @@ from forage_rl.utils.validation import (
 )
 
 from .core import BaseAgent
+from .dwell_time import next_time_spent
 
 
 NEURAL_INIT_MODES: Final[tuple[str, ...]] = ("fresh", "pretrained")
@@ -72,6 +75,8 @@ class BaseNeuralAgent(BaseAgent):
     """
 
     agent_name: str
+    # Populated by each concrete subclass' __init__; used by the shared driver.
+    replay_buffer: deque
 
     def __init__(
         self,
@@ -372,10 +377,182 @@ class BaseNeuralAgent(BaseAgent):
         action = int(self.rng.choice(len(action_probs), p=action_probs))
         return action, float(np.log(action_probs[action]))
 
+    # --- Shared rollout driver -------------------------------------------------
+    #
+    # DQN and the recurrent agents run the same online loop: pick an action from
+    # the current policy, step the maze, store the step, and learn from replay.
+    # Subclasses supply only what differs: how the network maps a feature to
+    # q-values (``_policy_q_values``, which also advances any recurrent hidden
+    # state), how a step is buffered (``_store_step``), how a gradient update is
+    # taken (``_train_from_replay``), and any per-episode reset/finalize.
+
+    @abstractmethod
+    def _policy_q_values(self, feature):
+        """Return q-values for one feature, advancing recurrent hidden state."""
+
+    @abstractmethod
+    def _store_step(
+        self,
+        state: int,
+        time_spent: int,
+        prev_action: int | None,
+        prev_reward: float,
+        action: int,
+        reward: float,
+        next_state: int,
+        next_time_spent: int,
+        done: bool,
+    ) -> None:
+        """Append one observed step to this agent's replay buffer."""
+
+    @abstractmethod
+    def _train_from_replay(self) -> None:
+        """Take one gradient step from sampled replay, if enough data exists."""
+
+    def _begin_episode(self) -> None:
+        """Reset per-episode policy state. Default: no-op."""
+
+    def _end_episode(self) -> None:
+        """Finalize per-episode replay state. Default: no-op."""
+
+    def _learn_from_step(self) -> None:
+        """Advance the step counter, replay-train, and sync the target network."""
+        self.training_steps += 1
+        self._train_from_replay()
+        self.maybe_sync_target_network()
+
+    def choose_action(
+        self,
+        state: int,
+        time_spent: int,
+        prev_action: int | None = None,
+        prev_reward: float = 0.0,
+    ) -> int:
+        """Choose an action from the current network policy."""
+        feature = self.encode_feature_tensor(
+            state,
+            time_spent,
+            prev_action=prev_action,
+            prev_reward=prev_reward,
+        )
+        q_values = self._policy_q_values(feature)
+        action, _ = self.action_from_q_values(q_values, state)
+        return action
+
+    def train(self, verbose: bool = True) -> RunDataset:
+        """Train the agent and return one run dataset."""
+        trajectories: list[Trajectory[TimedTransition]] = []
+
+        for episode_idx in range(self.num_episodes):
+            state, _ = self.maze.reset()
+            time_spent = 0
+            context = self.initial_context()
+            done = False
+            episode_transitions: list[TimedTransition] = []
+            self._begin_episode()
+
+            while not done:
+                action = self.choose_action(
+                    state,
+                    time_spent,
+                    prev_action=context["prev_action"],
+                    prev_reward=context["prev_reward"],
+                )
+                transition, done = self.maze.step_transition(action)
+                timed_transition = TimedTransition.from_transition(
+                    transition,
+                    time_spent,
+                )
+                episode_transitions.append(timed_transition)
+
+                updated_time_spent = next_time_spent(
+                    state,
+                    timed_transition.next_state,
+                    time_spent,
+                    horizon=self.maze.horizon,
+                )
+                self._store_step(
+                    timed_transition.state,
+                    time_spent,
+                    context["prev_action"],
+                    context["prev_reward"],
+                    timed_transition.action,
+                    timed_transition.reward,
+                    timed_transition.next_state,
+                    updated_time_spent,
+                    done,
+                )
+                self._learn_from_step()
+
+                state = timed_transition.next_state
+                time_spent = updated_time_spent
+                context = self.next_context(
+                    timed_transition.action,
+                    timed_transition.reward,
+                )
+
+            self._end_episode()
+            trajectories.append(Trajectory(transitions=episode_transitions))
+            if verbose and episode_idx % 100 == 0:
+                print(f"Episode {episode_idx}, replay={len(self.replay_buffer)}")
+
+        return RunDataset(trajectories=trajectories)
+
+    def simulate(self, trajectory: Trajectory) -> list[float]:
+        """Evaluate one episode while preserving online learning semantics.
+
+        This mutates replay and optimizer state so repeated calls behave like a
+        continuing evaluator rather than a pure forward pass.
+        """
+        log_likelihoods: list[float] = []
+        self._begin_episode()
+        context = self.initial_context()
+
+        transitions = trajectory.transitions
+        for step_index, transition in enumerate(transitions):
+            time_spent = getattr(transition, "time_spent", 0)
+            feature = self.encode_feature_tensor(
+                transition.state,
+                time_spent,
+                prev_action=context["prev_action"],
+                prev_reward=context["prev_reward"],
+            )
+            q_values = self._policy_q_values(feature)
+            action_probs = self.action_probabilities_for_state(
+                q_values,
+                transition.state,
+            )
+            log_likelihoods.append(float(np.log(action_probs[transition.action])))
+
+            updated_time_spent = next_time_spent(
+                transition.state,
+                transition.next_state,
+                time_spent,
+                horizon=self.maze.horizon,
+            )
+            self._store_step(
+                transition.state,
+                time_spent,
+                context["prev_action"],
+                context["prev_reward"],
+                transition.action,
+                transition.reward,
+                transition.next_state,
+                updated_time_spent,
+                step_index == len(transitions) - 1,
+            )
+            self._learn_from_step()
+            context = self.next_context(transition.action, transition.reward)
+
+        self._end_episode()
+        return log_likelihoods
+
     def _require_checkpoint_file(self, path: Path | str) -> Path:
         checkpoint_path = Path(path)
         if not checkpoint_path.exists():
-            raise FileNotFoundError(f"Checkpoint file does not exist: {checkpoint_path}")
+            raise FileNotFoundError(
+                f"Checkpoint file does not exist: {checkpoint_path}"
+            )
         if not checkpoint_path.is_file():
             raise ValueError(
                 f"Checkpoint path must point to a file, got {checkpoint_path}."
@@ -393,7 +570,9 @@ class BaseNeuralAgent(BaseAgent):
                 weights_only=False,
             )
         except Exception as exc:
-            raise ValueError(f"Could not load checkpoint at {checkpoint_path}.") from exc
+            raise ValueError(
+                f"Could not load checkpoint at {checkpoint_path}."
+            ) from exc
 
         if not isinstance(checkpoint, Mapping):
             raise ValueError(

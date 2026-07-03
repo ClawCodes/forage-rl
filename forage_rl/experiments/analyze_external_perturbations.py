@@ -10,7 +10,7 @@ import numpy as np
 
 from forage_rl.agents.context import validate_context_mode
 from forage_rl.agents.registry import Agent, is_neural_agent
-from forage_rl.agents.identities import PolicyIdentity
+from forage_rl.identities import PolicyIdentity
 from forage_rl.analysis import (
     CombinedPerturbationRun,
     build_patch_benchmark_maze,

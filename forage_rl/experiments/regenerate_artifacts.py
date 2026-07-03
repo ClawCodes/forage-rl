@@ -9,7 +9,7 @@ from forage_rl.agents.registry import (
     Agent,
     neural_agents,
 )
-from forage_rl.agents.identities import EvaluatorMode, EvaluatorIdentity
+from forage_rl.identities import EvaluatorMode, EvaluatorIdentity
 from forage_rl.config import DefaultParams
 from forage_rl.experiments.generate_trajectories import run_generation_experiment
 from forage_rl.experiments.model_inference import run_inference_experiment

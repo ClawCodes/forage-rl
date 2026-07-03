@@ -21,7 +21,7 @@ from forage_rl.agents.registry import (
     Agent,
     is_neural_agent,
 )
-from forage_rl.agents.identities import PolicyIdentity
+from forage_rl.identities import PolicyIdentity
 from forage_rl.config import TRAJECTORIES_DIR, ensure_output_directories
 from forage_rl.environments import (
     SimpleMaze,
@@ -136,7 +136,7 @@ def _save_perturbation_run_dataset(
         "num_pre_episodes": num_pre_episodes,
         "num_post_episodes": num_post_episodes,
         "perturbation_episode": num_pre_episodes,
-        "num_episodes": run_dataset.num_episodes(),
+        "num_episodes": len(run_dataset),
         "num_transitions": run_dataset.num_transitions(),
     }
     if is_neural_agent(policy.agent):

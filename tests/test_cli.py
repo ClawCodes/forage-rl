@@ -11,7 +11,7 @@ from forage_rl.agents.registry import (
     recurrent_agents,
     registered_agents,
 )
-from forage_rl.agents.identities import EvaluatorMode, EvaluatorIdentity, PolicyIdentity
+from forage_rl.identities import EvaluatorMode, EvaluatorIdentity, PolicyIdentity
 from forage_rl import cli
 from forage_rl.experiments.model_inference import _parse_evaluators
 

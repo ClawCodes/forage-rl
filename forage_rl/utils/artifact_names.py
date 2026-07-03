@@ -13,7 +13,7 @@ from forage_rl.agents.registry import (
     Agent,
     is_neural_agent,
 )
-from forage_rl.agents.identities import (
+from forage_rl.identities import (
     EvaluatorMode,
     EvaluatorIdentity,
     resolve_agent_context_mode,

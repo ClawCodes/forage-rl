@@ -2,11 +2,10 @@
 
 import numpy as np
 
-from forage_rl.types import RunDataset, TimedTransition, Trajectory
 from forage_rl.agents.base import BaseSuccessorAgent
-from forage_rl.agents.base.dwell_time import next_time_spent
 from forage_rl.config import DefaultParams
 from forage_rl.environments import Maze
+from forage_rl.types import TimedTransition
 
 
 class SRDynaAgent(BaseSuccessorAgent):
@@ -48,13 +47,14 @@ class SRDynaAgent(BaseSuccessorAgent):
         self.replay_buffer: list[
             tuple[int, int, int]
         ] = []  # (state, action, next_state)
+        self.prev_sa_flat: int | None = None  # cross-step state, reset each episode
 
     def _build_sa_index(self) -> tuple[dict, list, int]:
         """Build a flat index over all valid (state, global_action) pairs."""
         idx = 0
         sa_to_flat: dict[tuple[int, int], int] = {}
         flat_to_sa: list[tuple[int, int]] = []
-        for s in range(self.maze.observation_space.n):  # type: ignore
+        for s in range(self.maze.observation_dim):
             for a in self.q_table.valid_actions(s):
                 sa_to_flat[(s, a)] = idx
                 flat_to_sa.append((s, a))
@@ -101,7 +101,7 @@ class SRDynaAgent(BaseSuccessorAgent):
         """Off-policy H update from one replayed experience (Eq 18)."""
         if not self.replay_buffer:
             return
-        s, a, ns = self.replay_buffer[np.random.randint(len(self.replay_buffer))]
+        s, a, ns = self.replay_buffer[self.rng.integers(len(self.replay_buffer))]
         sa_flat = self.sa_to_flat[(s, a)]
         next_sa_flat = self._greedy_sa_flat(ns)  # off-policy: greedy a* at ns
         self._update_H(sa_flat, next_sa_flat)
@@ -113,82 +113,27 @@ class SRDynaAgent(BaseSuccessorAgent):
             for t in range(self.maze.horizon):
                 self.q_table.set(state, a, q_val, t)
 
-    def train(self, verbose: bool = True) -> RunDataset:
-        """Train the agent and return one trajectory per episode."""
-        trajectories: list[Trajectory[TimedTransition]] = []
+    def _policy_values(self, state: int, time_spent: int) -> np.ndarray:
+        """SR-Dyna values come from H·w_sa and do not depend on dwell time."""
+        return self.compute_q_sa(state)
 
-        for episode in range(self.num_episodes):
-            state, _ = self.maze.reset()
-            time_spent = 0
-            done = False
-            prev_sa_flat: int | None = None
+    def _begin_episode(self) -> None:
+        """Reset the previous state-action link at the start of each episode."""
+        self.prev_sa_flat = None
 
-            episode_transitions: list[TimedTransition] = []
+    def _apply_update(self, t: TimedTransition) -> None:
+        """Complete the previous online H step, update w_sa, and run replay."""
+        sa_flat = self.sa_to_flat[(t.state, t.action)]
 
-            while not done:
-                local_idx = self.choose_action_boltzmann(self.compute_q_sa(state))
-                action = self.q_table.local_to_global(state, local_idx)
-                sa_flat = self.sa_to_flat[(state, action)]
+        # Online H update: now that we know (s', a'), complete the previous step.
+        if self.prev_sa_flat is not None:
+            self._update_H(self.prev_sa_flat, sa_flat)
 
-                # Online H update: now that we know (s', a'), complete the previous step
-                if prev_sa_flat is not None:
-                    self._update_H(prev_sa_flat, sa_flat)
+        self._update_w_sa(sa_flat, t.reward)
 
-                transition, done = self.maze.step_transition(action)
-                timed_t = TimedTransition.from_transition_time(transition, time_spent)
-                episode_transitions.append(timed_t)
+        self.replay_buffer.append((t.state, t.action, t.next_state))
+        for _ in range(self.k_replay):
+            self._replay_step()
 
-                self._update_w_sa(sa_flat, timed_t.reward)
-
-                self.replay_buffer.append((state, action, timed_t.next_state))
-                for _ in range(self.k_replay):
-                    self._replay_step()
-
-                self._sync_q_cache(state)
-
-                prev_sa_flat = sa_flat
-                time_spent = next_time_spent(
-                    state,
-                    timed_t.next_state,
-                    time_spent,
-                    horizon=self.maze.horizon,
-                )
-                state = timed_t.next_state
-
-            trajectories.append(Trajectory(transitions=episode_transitions))
-
-            if verbose and episode % 50 == 0:
-                print(f"Episode {episode}")
-
-        if verbose:
-            print("Training completed.")
-            self.print_policy()
-
-        return RunDataset(trajectories=trajectories)
-
-    def simulate(self, trajectory: Trajectory) -> list[float]:
-        """Return per-transition log-likelihoods and update internal state."""
-        log_likelihoods = []
-        prev_sa_flat: int | None = None
-
-        for t in trajectory.transitions:
-            q_vals = self.compute_q_sa(t.state)
-            action_probs = self.boltzmann_action_probs(q_vals)
-            local_idx = self.q_table.global_to_local(t.state, t.action)
-            log_likelihoods.append(np.log(action_probs[local_idx]))
-
-            sa_flat = self.sa_to_flat[(t.state, t.action)]
-
-            if prev_sa_flat is not None:
-                self._update_H(prev_sa_flat, sa_flat)
-
-            self._update_w_sa(sa_flat, t.reward)
-
-            self.replay_buffer.append((t.state, t.action, t.next_state))
-            for _ in range(self.k_replay):
-                self._replay_step()
-
-            self._sync_q_cache(t.state)
-            prev_sa_flat = sa_flat
-
-        return log_likelihoods
+        self._sync_q_cache(t.state)
+        self.prev_sa_flat = sa_flat

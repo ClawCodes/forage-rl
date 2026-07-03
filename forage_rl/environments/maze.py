@@ -140,6 +140,11 @@ class Maze(gym.Env):
             else Discrete(self.num_observations)
         )
 
+    @property
+    def observation_dim(self) -> int:
+        """Return the size of the observation index space (states or groups)."""
+        return int(self.observation_space.n)
+
     def _build_state_observation_map(self) -> dict[int, int]:
         """Build mapping from concrete states to observation groups."""
         return {state.id: state.observation_group for state in self.maze_spec.states}

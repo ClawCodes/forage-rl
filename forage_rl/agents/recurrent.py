@@ -3,95 +3,53 @@
 from __future__ import annotations
 
 from collections import deque
-from typing import TypedDict
+from typing import Final, TypedDict
 
-import numpy as np
-
-from forage_rl.types import RunDataset, TimedTransition, Trajectory
 from forage_rl.agents.base import BaseNeuralAgent
-from forage_rl.agents.base.dwell_time import next_time_spent
 from forage_rl.config import DefaultParams
 from forage_rl.utils.validation import require_non_negative_int, require_positive_int
 
+_RECURRENT_CORES: Final[dict[str, str]] = {
+    "elman": "RNN",
+    "gru": "GRU",
+    "lstm": "LSTM",
+}
 
-class RecurrentQNetwork:
-    """Small recurrent Q-network with a recurrent core and linear action head."""
 
-    _CORE_MAP = {
-        "elman": "RNN",
-        "gru": "GRU",
-        "lstm": "LSTM",
-    }
-    _CORE_ATTR = {
-        "elman": "rnn",
-        "gru": "gru",
-        "lstm": "lstm",
-    }
-    _MODULE_TYPES: dict[int, type] = {}
-
-    @classmethod
-    def _build_module_type(cls, nn) -> type:
-        cache_key = id(nn)
-        module_type = cls._MODULE_TYPES.get(cache_key)
-        if module_type is not None:
-            return module_type
-
-        outer_cls = cls
-
-        class RecurrentQNetworkModule(nn.Module):
-            def __init__(
-                self,
-                feature_dim: int,
-                num_actions: int,
-                *,
-                recurrent_core: str,
-                hidden_size: int,
-                num_layers: int,
-            ):
-                super().__init__()
-                if recurrent_core not in outer_cls._CORE_MAP:
-                    raise ValueError(
-                        f"Unsupported recurrent core {recurrent_core!r}; expected one of "
-                        f"{', '.join(sorted(outer_cls._CORE_MAP))}."
-                    )
-
-                recurrent_cls = getattr(nn, outer_cls._CORE_MAP[recurrent_core])
-                recurrent = recurrent_cls(
-                    feature_dim,
-                    hidden_size,
-                    num_layers=num_layers,
-                    batch_first=True,
-                )
-                self.recurrent = recurrent
-                setattr(self, outer_cls._CORE_ATTR[recurrent_core], recurrent)
-                self.head = nn.Linear(hidden_size, num_actions)
-
-            def forward(self, inputs, hidden=None):
-                outputs, hidden = self.recurrent(inputs, hidden)
-                q_values = self.head(outputs)
-                return q_values, hidden
-
-        cls._MODULE_TYPES[cache_key] = RecurrentQNetworkModule
-        return RecurrentQNetworkModule
-
-    def __new__(
-        cls,
-        nn,
-        feature_dim: int,
-        num_actions: int,
-        *,
-        recurrent_core: str,
-        hidden_size: int,
-        num_layers: int,
-    ):
-        module_type = cls._build_module_type(nn)
-        return module_type(
-            feature_dim,
-            num_actions,
-            recurrent_core=recurrent_core,
-            hidden_size=hidden_size,
-            num_layers=num_layers,
+def build_recurrent_q_module(
+    nn,
+    feature_dim: int,
+    num_actions: int,
+    *,
+    recurrent_core: str,
+    hidden_size: int,
+    num_layers: int,
+):
+    """Build a recurrent Q-network: a recurrent core followed by a linear head."""
+    if recurrent_core not in _RECURRENT_CORES:
+        raise ValueError(
+            f"Unsupported recurrent core {recurrent_core!r}; expected one of "
+            f"{', '.join(sorted(_RECURRENT_CORES))}."
         )
+
+    class RecurrentQNetworkModule(nn.Module):
+        def __init__(self):
+            super().__init__()
+            recurrent_cls = getattr(nn, _RECURRENT_CORES[recurrent_core])
+            self.recurrent = recurrent_cls(
+                feature_dim,
+                hidden_size,
+                num_layers=num_layers,
+                batch_first=True,
+            )
+            self.head = nn.Linear(hidden_size, num_actions)
+
+        def forward(self, inputs, hidden=None):
+            outputs, hidden = self.recurrent(inputs, hidden)
+            q_values = self.head(outputs)
+            return q_values, hidden
+
+    return RecurrentQNetworkModule()
 
 
 class SampledRecurrentWindow(TypedDict):
@@ -130,7 +88,7 @@ class RecurrentQAgent(BaseNeuralAgent):
         self.hidden = None
 
     def _build_model(self):
-        return RecurrentQNetwork(
+        return build_recurrent_q_module(
             self.nn,
             self.feature_dim,
             self.maze.num_actions,
@@ -142,6 +100,19 @@ class RecurrentQAgent(BaseNeuralAgent):
     def _predict_q_values(self, model, feature, hidden=None):
         q_values, hidden = model(feature.view(1, 1, -1), hidden)
         return q_values.squeeze(0).squeeze(0), hidden
+
+    def _policy_q_values(self, feature):
+        q_values, self.hidden = self.q_values_for_feature(feature, self.hidden)
+        return q_values
+
+    def _begin_episode(self) -> None:
+        """Reset the hidden state and live-episode buffer at episode start."""
+        self.hidden = None
+        self.current_episode = []
+
+    def _end_episode(self) -> None:
+        """Commit the finished episode to replay and clear hidden state."""
+        self._finalize_episode()
 
     def _store_step(
         self,
@@ -235,20 +206,9 @@ class RecurrentQAgent(BaseNeuralAgent):
             windows.append(self._sample_window_from_episode(episode))
         return windows
 
-    def _build_batch_tensors(
-        self,
-        windows: list[SampledRecurrentWindow] | list[list[dict[str, object]]],
-        *,
-        include_masks: bool = False,
-    ):
-        normalized_windows = [
-            window
-            if isinstance(window, dict)
-            else {"steps": window, "loss_start_index": 0}
-            for window in windows
-        ]
-        max_length = max(len(window["steps"]) for window in normalized_windows)
-        batch_size = len(normalized_windows)
+    def _build_batch_tensors(self, windows: list[SampledRecurrentWindow]):
+        max_length = max(len(window["steps"]) for window in windows)
+        batch_size = len(windows)
         features = self.torch.zeros(
             (batch_size, max_length, self.feature_dim),
             dtype=self.torch.float32,
@@ -275,14 +235,9 @@ class RecurrentQAgent(BaseNeuralAgent):
             dtype=self.torch.float32,
             device=self.torch_device,
         )
-        valid_mask = self.torch.zeros(
-            (batch_size, max_length),
-            dtype=self.torch.float32,
-            device=self.torch_device,
-        )
-        loss_mask = self.torch.zeros_like(valid_mask)
+        loss_mask = self.torch.zeros_like(rewards)
 
-        for row_index, window in enumerate(normalized_windows):
+        for row_index, window in enumerate(windows):
             steps = window["steps"]
             loss_start_index = int(window["loss_start_index"])
             for step_index, item in enumerate(steps):
@@ -302,21 +257,9 @@ class RecurrentQAgent(BaseNeuralAgent):
                 actions[row_index, step_index] = int(item["action"])
                 rewards[row_index, step_index] = float(item["reward"])
                 dones[row_index, step_index] = float(item["done"])
-                valid_mask[row_index, step_index] = 1.0
                 if step_index >= loss_start_index:
                     loss_mask[row_index, step_index] = 1.0
 
-        if include_masks:
-            return (
-                features,
-                next_features,
-                next_state_ids,
-                actions,
-                rewards,
-                dones,
-                valid_mask,
-                loss_mask,
-            )
         return (
             features,
             next_features,
@@ -342,9 +285,8 @@ class RecurrentQAgent(BaseNeuralAgent):
             actions,
             rewards,
             dones,
-            _valid_mask,
             loss_mask,
-        ) = self._build_batch_tensors(windows, include_masks=True)
+        ) = self._build_batch_tensors(windows)
         q_values, _ = self.q_network(features)
         selected_q = q_values.gather(2, actions.unsqueeze(-1)).squeeze(-1)
 
@@ -366,140 +308,6 @@ class RecurrentQAgent(BaseNeuralAgent):
         loss.backward()
         self.clip_gradients()
         self.optimizer.step()
-
-    def choose_action(
-        self,
-        state: int,
-        time_spent: int,
-        prev_action: int | None = None,
-        prev_reward: float = 0.0,
-    ) -> int:
-        """Choose an action using the recurrent policy state."""
-        feature = self.encode_feature_tensor(
-            state,
-            time_spent,
-            prev_action=prev_action,
-            prev_reward=prev_reward,
-        )
-        q_values, self.hidden = self.q_values_for_feature(feature, self.hidden)
-        action, _ = self.action_from_q_values(q_values, state)
-        return action
-
-    def simulate(self, trajectory: Trajectory) -> list[float]:
-        """Evaluate one episode while preserving online recurrent learning state.
-
-        This resets within-episode hidden state, but still appends to replay and
-        updates network weights so repeated calls form a continuing evaluator.
-        """
-        log_likelihoods: list[float] = []
-
-        self.hidden = None
-        self.current_episode = []
-        context = self.initial_context()
-        for step_index, transition in enumerate(trajectory.transitions):
-            time_spent = getattr(transition, "time_spent", 0)
-            feature = self.encode_feature_tensor(
-                transition.state,
-                time_spent,
-                prev_action=context["prev_action"],
-                prev_reward=context["prev_reward"],
-            )
-            q_values, self.hidden = self.q_values_for_feature(feature, self.hidden)
-            action_probs = self.action_probabilities_for_state(
-                q_values,
-                transition.state,
-            )
-            log_likelihoods.append(float(np.log(action_probs[transition.action])))
-
-            updated_time_spent = next_time_spent(
-                transition.state,
-                transition.next_state,
-                time_spent,
-                horizon=self.maze.horizon,
-            )
-            self._store_step(
-                transition.state,
-                time_spent,
-                context["prev_action"],
-                context["prev_reward"],
-                transition.action,
-                transition.reward,
-                transition.next_state,
-                updated_time_spent,
-                step_index == len(trajectory.transitions) - 1,
-            )
-            self.training_steps += 1
-            self._train_from_replay()
-            self.maybe_sync_target_network()
-            context = self.next_context(transition.action, transition.reward)
-
-        self._finalize_episode()
-
-        return log_likelihoods
-
-    def train(self, verbose: bool = True) -> RunDataset:
-        """Train the recurrent agent and return one run dataset."""
-        trajectories: list[Trajectory[TimedTransition]] = []
-
-        for episode_idx in range(self.num_episodes):
-            state, _ = self.maze.reset()
-            self.hidden = None
-            self.current_episode = []
-            time_spent = 0
-            context = self.initial_context()
-            done = False
-            episode_transitions: list[TimedTransition] = []
-
-            while not done:
-                action = self.choose_action(
-                    state,
-                    time_spent,
-                    prev_action=context["prev_action"],
-                    prev_reward=context["prev_reward"],
-                )
-                transition, done = self.maze.step_transition(action)
-                timed_transition = TimedTransition.from_transition_time(
-                    transition,
-                    time_spent,
-                )
-                episode_transitions.append(timed_transition)
-
-                updated_time_spent = next_time_spent(
-                    state,
-                    timed_transition.next_state,
-                    time_spent,
-                    horizon=self.maze.horizon,
-                )
-                self._store_step(
-                    timed_transition.state,
-                    time_spent,
-                    context["prev_action"],
-                    context["prev_reward"],
-                    timed_transition.action,
-                    timed_transition.reward,
-                    timed_transition.next_state,
-                    updated_time_spent,
-                    done,
-                )
-                self.training_steps += 1
-                self._train_from_replay()
-                self.maybe_sync_target_network()
-
-                state = timed_transition.next_state
-                time_spent = updated_time_spent
-                context = self.next_context(
-                    timed_transition.action,
-                    timed_transition.reward,
-                )
-
-            self._finalize_episode()
-            trajectories.append(Trajectory(transitions=episode_transitions))
-            if verbose and episode_idx % 100 == 0:
-                print(
-                    f"Episode {episode_idx}, recurrent_replay={len(self.replay_buffer)}"
-                )
-
-        return RunDataset(trajectories=trajectories)
 
 
 class ElmanAgent(RecurrentQAgent):

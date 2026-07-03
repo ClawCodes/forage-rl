@@ -23,7 +23,7 @@ import numpy as np
 from forage_rl.types import Trajectory
 from forage_rl.agents.context import NeuralContextMode
 from forage_rl.agents.registry import Agent, agent_display_label
-from forage_rl.agents.identities import PolicyIdentity
+from forage_rl.identities import PolicyIdentity
 from forage_rl.analysis import (
     oracle_patch_optimal_prt_by_state,
     patch_exit_action_indices,

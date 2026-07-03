@@ -16,7 +16,7 @@ from forage_rl.agents.registry import (
     is_neural_agent,
     registered_agents,
 )
-from forage_rl.agents.identities import EvaluatorMode, EvaluatorIdentity, PolicyIdentity
+from forage_rl.identities import EvaluatorMode, EvaluatorIdentity, PolicyIdentity
 from forage_rl.config import DefaultParams
 from forage_rl.experiments.generate_trajectories import run_generation_experiment
 from forage_rl.experiments.model_inference import (
